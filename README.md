@@ -1,4 +1,7 @@
-<img src="docs/assets/banner.svg" width="100%" alt="PathSnap: turns noisy GPS points into the road route a vehicle actually drove">
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/assets/banner-phone.svg">
+  <img src="docs/assets/banner.svg" width="100%" alt="PathSnap: turns noisy GPS points into the road route a vehicle actually drove">
+</picture>
 
 <p align="center">
 <br>
@@ -25,7 +28,10 @@ A phone logs a GPS point every second, and the points wobble. PathSnap works out
 
 ## How it works
 
-<img src="docs/assets/flow.svg" width="100%" alt="GPS points, 10 nearest candidate arcs, a 12-feature classifier, HMM with Viterbi decoding, then connectivity repair">
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/assets/flow-phone.svg">
+  <img src="docs/assets/flow.svg" width="100%" alt="GPS points, 10 nearest candidate arcs, a 12-feature classifier, HMM with Viterbi decoding, then connectivity repair">
+</picture>
 
 It runs as two machines: a FastAPI model server on one laptop and a Streamlit and Folium interface on the other. The server scores every prediction against the reference route, so the interface never holds the answers.
 
