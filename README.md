@@ -5,6 +5,12 @@
 <b>Team project</b> · UE24CS352A Machine Learning Hackathon, PES University &nbsp;·&nbsp; <b>My part:</b> ML architecture, model comparison and tuning, and the HMM and Viterbi decoder &nbsp;·&nbsp; <a href="report/PathSnap_Technical_Report.pdf">Technical report</a> &nbsp;·&nbsp; <a href="docs/GUIDE.md">Technical guide</a>
 </p>
 
+## Watch the walkthrough
+
+https://github.com/user-attachments/assets/fcf4fbb5-e90e-432f-b909-c3a4f0bc7c06
+
+<sub>About 60 seconds: the problem, the approach, how it fits together, then the saved result plots from our evaluation. The 99.0% route continuity only shows the route is connected, not that it is right.</sub>
+
 ## What it does
 
 A phone logs a GPS point every second, and the points wobble. PathSnap works out which roads the vehicle really drove. Give it a trip's GPS track and the road map, and it returns a connected route, scored against the true route when one is available.
