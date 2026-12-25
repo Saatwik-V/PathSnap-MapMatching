@@ -1,8 +1,6 @@
 # 05 - Interview guide
 
-**Be exact about who did what.** PathSnap is a 4-person course hackathon project (UE24CS352A, PES University). Your part: **ML architecture, model comparison and tuning, and the HMM + Viterbi decoder**.
-Others: Vikas Jadar (dataset audit, candidate generation, features, EDA), Vikas Aihole (FastAPI backend, deployment, report), Uttam (Streamlit UI, Folium maps).
-A later hardening pass (tests, CI, config, API validation, model integrity check, demo viewer, docs) was done with an AI coding agent and reviewed by you. Say so plainly if asked; it is a strength if you can explain every piece, which is what these documents are for.
+PathSnap is a 4-person course hackathon project (UE24CS352A, PES University). Contributions: ML architecture, model comparison and tuning, and the HMM + Viterbi decoder (Saatwik); dataset audit, candidate generation, features, EDA (Vikas Jadar); FastAPI backend, deployment, report (Vikas Aihole); Streamlit UI, Folium maps (Uttam). The later hardening pass (tests, CI, config, API validation, model integrity check, demo viewer, docs) is listed in [02-what-changed.md](02-what-changed.md).
 
 ## 60-second version
 
@@ -21,7 +19,7 @@ A later hardening pass (tests, CI, config, API validation, model integrity check
 
 **Project and role**
 
-1. *What did you personally do?* The model comparison and tuning, the HMM and Viterbi decoder (in the repo it lives in `hmm_viterbi/viterbi.py` together with the gap-repair step) and the sigma/beta tuning. Check `git log -- hmm_viterbi` so you can say exactly which parts you wrote. Teammates built the data pipeline, API and UI. A later cleanup (tests, CI, security fixes, docs) was done with an AI agent that I reviewed.
+1. *What did you personally do?* The model comparison and tuning, the HMM and Viterbi decoder (in the repo it lives in `hmm_viterbi/viterbi.py` together with the gap-repair step) and the sigma/beta tuning. Check `git log -- hmm_viterbi` so you can say exactly which parts you wrote. Teammates built the data pipeline, API and UI.
 2. *Why is this a hard problem?* GPS error is tens of metres, roads are dense, two directions of one street are two almost-identical arcs, and each trip has its own graph with up to 300k arcs.
 3. *What is the input and output exactly?* Input: `.track` (lon, lat, time), `.nodes`, `.arcs`. Output: a list of arc ids forming a connected route. `.route` is the hidden ground truth used only for scoring.
 
