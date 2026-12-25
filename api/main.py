@@ -12,36 +12,47 @@ Endpoints:
 - POST /predict/{trip_id}: Reconstructs vehicle trajectory & computes evaluation metrics
 - GET  /predict/{trip_id}: Read-only test interface for convenience
 
+Error contract (added in the hardening pass):
+- 422 trip_id is not exactly 8 digits (validated before any file access)
+- 404 well-formed trip_id that does not exist in any partition
+- 422 the trip exists but cannot be processed (e.g. no GPS points)
+- 503 no dataset on this machine, or no model file
+- 500 anything unexpected; the client gets a generic message, the details go to the server log only
+
 Run with:
 uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
 """
 
+import logging
 import os
 import sys
 import time
-import logging
 from datetime import datetime
-from typing import Dict, Any, Optional
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Path, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
-# Ensure repository root is on sys.path
+# Ensure repository root is on sys.path (so `uvicorn api.main:app` works from any working directory)
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
+import pathsnap_config as cfg
 from api.utils import (
+    PipelineError,
+    compute_ground_truth_metrics,
+    compute_route_continuity,
+    compute_route_continuity_undirected,
     find_dataset_root,
     find_trip_folder,
+    get_route_coordinates,
     list_available_trips,
     load_trip_data,
     reconstruct_route_pipeline,
-    compute_route_continuity,
-    compute_ground_truth_metrics,
-    get_route_coordinates,
 )
+from model_io import ModelIntegrityError
 
 # Configure Terminal Logging (Evaluators explicitly look at CMD server logs!)
 logging.basicConfig(
@@ -54,17 +65,43 @@ logger = logging.getLogger("pathsnap_server")
 app = FastAPI(
     title="PathSnap: Distributed Map-Matching & Sequential Route Reconstruction API",
     description="Laptop 1 Backend Server hosting ML inference, HMM Viterbi decoding, and server-side ground-truth evaluation.",
-    version="1.0.0",
+    version="1.1.0",
 )
 
-# Enable CORS for cross-laptop communication (Laptop 2 Streamlit UI)
+# CORS: the Streamlit UI calls this API from its own server process (not from browser JavaScript), so CORS is only
+# needed for browser clients such as /docs on another host. Credentials are NOT allowed (the API has no cookies or
+# sessions); origins default to "*" for the LAN demo and can be restricted with PATHSNAP_CORS_ORIGINS="http://a,http://b".
+_origins = [o.strip() for o in os.environ.get("PATHSNAP_CORS_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error_handler(request: Request, exc: RequestValidationError):
+    """422 without echoing the offending input (FastAPI's default reply repeats it back verbatim)."""
+    errors = [{"where": ".".join(str(p) for p in e.get("loc", ())), "problem": str(e.get("msg", ""))[:120]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": "Invalid request parameters.", "errors": errors})
+
+
+TRIP_ID_PARAM = Path(
+    ...,
+    pattern=cfg.TRIP_ID_PATTERN.pattern,
+    min_length=8,
+    max_length=8,
+    description="8-digit trip id, e.g. 00000007",
+)
+
+
+def _resolve_model_path() -> str | None:
+    """Prefers the Optuna-tuned model, falls back to the benchmark champion; None if neither exists."""
+    for path in (cfg.TUNED_MODEL_PATH, cfg.BASELINE_MODEL_PATH):
+        if os.path.exists(path):
+            return path
+    return None
 
 
 @app.middleware("http")
@@ -117,14 +154,18 @@ def health_check(request: Request):
     """
     timestamp = datetime.now().isoformat()
     client_ip = request.client.host if request.client else "127.0.0.1"
+    model_path = _resolve_model_path()
+    n_trips = len(list_available_trips())
 
     return {
-        "status": "healthy",
+        # "degraded" = the server is up but cannot serve predictions (no model file or no dataset).
+        "status": "healthy" if (model_path and n_trips) else "degraded",
         "service": "PathSnap FastAPI Backend",
-        "machine": "Laptop 1",
+        "machine": os.environ.get("PATHSNAP_NODE_NAME", "Laptop 1"),
         "client_connected": client_ip,
         "timestamp": timestamp,
-        "pre_lunch_checkpoint": "READY"
+        "model": {"available": model_path is not None, "file": os.path.basename(model_path) if model_path else None},
+        "dataset": {"trips_found": n_trips},
     }
 
 
@@ -138,7 +179,8 @@ def get_evaluation_trips():
     if not trips:
         raise HTTPException(
             status_code=503,
-            detail="No trip data found. Place 'Student folder/' at the repo root or set PATHSNAP_DATA_DIR.",
+            detail="No trip data found. Place 'Student folder/' at the repo root or set PATHSNAP_DATA_DIR "
+            "(for a synthetic demo run `make toy-data` and start the API with PATHSNAP_DATA_DIR=data/toy).",
         )
 
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -147,7 +189,6 @@ def get_evaluation_trips():
     return {
         "trips": trips,
         "count": len(trips),
-        "data_root": data_root
     }
 
 
@@ -157,7 +198,7 @@ def download_technical_report():
     """
     Serves the official PathSnap Technical Report PDF for Laptop 2 or Evaluators.
     """
-    pdf_path = os.path.join(REPO_ROOT, "report", "PathSnap_Technical_Report.pdf")
+    pdf_path = os.path.join(cfg.REPO_ROOT, "report", "PathSnap_Technical_Report.pdf")
     if not os.path.exists(pdf_path):
         raise HTTPException(status_code=404, detail="Technical report PDF not found on server.")
     return FileResponse(
@@ -169,7 +210,7 @@ def download_technical_report():
 
 @app.post("/predict/{trip_id}")
 @app.get("/predict/{trip_id}")
-def predict_and_evaluate(trip_id: str, request: Request):
+def predict_and_evaluate(request: Request, trip_id: str = TRIP_ID_PARAM):
     """
     Core Pipeline Endpoint:
     1. Loads raw .track, .nodes, .arcs
@@ -177,6 +218,9 @@ def predict_and_evaluate(trip_id: str, request: Request):
     3. Runs ML scoring + HMM/Viterbi DP trajectory reconstruction
     4. Evaluates predictions against private server-side .route ground truth
     5. Returns clean JSON payload to Laptop 2 (Streamlit UI)
+
+    ``metrics.route_continuity`` is the strict directed definition used in the README; the older, looser
+    "shares any node" number is returned separately as ``route_continuity_undirected``.
     """
     start_time = time.perf_counter()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -188,7 +232,11 @@ def predict_and_evaluate(trip_id: str, request: Request):
 
     try:
         # Ground truth for the final-evaluation partition stays server-side: metrics only, no reference geometry.
-        is_evaluator_trip = os.path.basename(os.path.dirname(find_trip_folder(trip_id))) == "evaluator_test"
+        try:
+            trip_folder = find_trip_folder(trip_id)
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail=f"Trip {trip_id} not found on this server.") from None
+        is_evaluator_trip = os.path.basename(os.path.dirname(trip_folder)) == "evaluator_test"
 
         # 1. Load Trip Data
         data = load_trip_data(trip_id)
@@ -201,15 +249,15 @@ def predict_and_evaluate(trip_id: str, request: Request):
         num_nodes = len(nodes_df)
         num_arcs = len(arcs_df)
         num_gt = len(gt_route_arcs)
+        if num_gps == 0 or num_arcs == 0:
+            raise HTTPException(status_code=422, detail=f"Trip {trip_id} has no GPS points or no road network.")
 
         print(f"[{timestamp}] Data Ingestion: Loaded {num_gps:,} GPS points | {num_nodes:,} nodes | {num_arcs:,} arcs | {num_gt} ground-truth arcs")
 
-        # 2. Check for Champion Model Artifact (prefer the Optuna-tuned model)
-        model_path = os.path.join(REPO_ROOT, "results", "best_tuned_model.joblib")
-        if not os.path.exists(model_path):
-            model_path = os.path.join(REPO_ROOT, "results", "best_model.joblib")
-        if not os.path.exists(model_path):
-            model_path = None
+        # 2. Champion model artifact (Optuna-tuned preferred); missing model is a server problem, not a client error
+        model_path = _resolve_model_path()
+        if model_path is None:
+            raise HTTPException(status_code=503, detail="No trained model file found on the server (results/best_tuned_model.joblib).")
 
         # 3. Trajectory Reconstruction (Model + HMM Viterbi)
         print(f"[{timestamp}] Sequential Decoding: Running HMM Viterbi road network snapping...")
@@ -219,12 +267,13 @@ def predict_and_evaluate(trip_id: str, request: Request):
             track_df=track_df,
             nodes_df=nodes_df,
             arcs_df=arcs_df,
-            model_path=model_path
+            model_path=model_path,
         )
         decode_time_ms = (time.perf_counter() - decode_start) * 1000.0
 
         # 4. Server-Side Ground-Truth Evaluation
         continuity_pct = compute_route_continuity(seq_pred_arcs, arcs_df)
+        continuity_undirected_pct = compute_route_continuity_undirected(seq_pred_arcs, arcs_df)
         gt_metrics = compute_ground_truth_metrics(point_pred_arcs, gt_route_arcs, track_df, nodes_df, arcs_df)
 
         total_latency_ms = (time.perf_counter() - start_time) * 1000.0
@@ -250,8 +299,8 @@ def predict_and_evaluate(trip_id: str, request: Request):
         step = max(1, len(track_df) // 500)
         sampled_track = track_df.iloc[::step]
         raw_gps = [
-            {"lat": float(r["lat"]), "lon": float(r["lon"]), "timestamp": float(r["timestamp"])}
-            for _, r in sampled_track.iterrows()
+            {"lat": float(lat), "lon": float(lon), "timestamp": float(ts)}
+            for lat, lon, ts in zip(sampled_track["lat"], sampled_track["lon"], sampled_track["timestamp"], strict=True)
         ]
 
         # Bounding box
@@ -266,36 +315,51 @@ def predict_and_evaluate(trip_id: str, request: Request):
             "metrics": {
                 "top1_accuracy": top1_acc,
                 "route_continuity": continuity_pct,
+                "route_continuity_undirected": continuity_undirected_pct,
                 "macro_f1": macro_f1,
                 "precision": gt_metrics.get("precision", 0.0),
                 "recall": gt_metrics.get("recall", 0.0),
-                "inference_latency_ms": round(total_latency_ms, 2)
+                "inference_latency_ms": round(total_latency_ms, 2),
             },
             "summary": {
                 "num_gps_points": num_gps,
                 "num_predicted_arcs": len(seq_pred_arcs),
-                "num_reference_arcs": num_gt
+                "num_reference_arcs": num_gt,
             },
             "bounding_box": {
                 "min_lat": lat_min,
                 "max_lat": lat_max,
                 "min_lon": lon_min,
                 "max_lon": lon_max,
-                "center": [(lat_min + lat_max) * 0.5, (lon_min + lon_max) * 0.5]
+                "center": [(lat_min + lat_max) * 0.5, (lon_min + lon_max) * 0.5],
             },
             "predicted_route": {
                 "arc_ids": seq_pred_arcs,
-                "coordinates": predicted_coords
+                "coordinates": predicted_coords,
             },
             **({} if is_evaluator_trip else {"reference_route": {
                 "arc_ids": gt_route_arcs,
-                "coordinates": reference_coords
+                "coordinates": reference_coords,
             }}),
-            "raw_gps": raw_gps
+            "raw_gps": raw_gps,
         }
 
-    except Exception as e:
-        total_latency_ms = (time.perf_counter() - start_time) * 1000.0
-        print(f"[{timestamp}] [ERROR] Evaluation failed for trip {trip_id}: {str(e)}")
+    except HTTPException as exc:
+        print(f"[{timestamp}] [REJECTED] trip {trip_id}: HTTP {exc.status_code} {exc.detail}")
         print("=" * 80 + "\n")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise
+    except PipelineError as exc:
+        print(f"[{timestamp}] [UNPROCESSABLE] trip {trip_id}: {exc}")
+        print("=" * 80 + "\n")
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ModelIntegrityError as exc:
+        logger.error("Model integrity check failed: %s", exc)
+        print(f"[{timestamp}] [ERROR] model integrity check failed for trip {trip_id}")
+        print("=" * 80 + "\n")
+        raise HTTPException(status_code=503, detail="Model file failed its integrity check; see the server log.") from exc
+    except Exception as exc:
+        # Full details (which may contain server file paths) go to the server log only, never to the client.
+        logger.exception("Unexpected failure while processing trip %s", trip_id)
+        print(f"[{timestamp}] [ERROR] Evaluation failed for trip {trip_id}: {type(exc).__name__}")
+        print("=" * 80 + "\n")
+        raise HTTPException(status_code=500, detail="Internal error while processing this trip; see the server log.") from exc

@@ -5,25 +5,39 @@ decode reuses it. Selection rule: maximise mean pointwise accuracy first (the qu
 the classifier+HMM is actually trying to get right), break ties/near-ties by repaired
 continuity, so continuity is never bought with per-point accuracy.
 """
+import itertools
 import os
 import sys
-import itertools
+
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from hmm_viterbi.viterbi import prepare_trip_context, decode_viterbi
+import pathsnap_config as cfg
+from hmm_viterbi.viterbi import decode_viterbi, prepare_trip_context
 
 SIGMAS = [5.0, 10.0, 15.0, 25.0]
 BETAS = [25.0, 50.0, 100.0, 200.0, 400.0]
 
 
-def sweep(base_dir="Student folder/student_test", model_path="results/best_tuned_model.joblib",
-          output="results/hmm_param_sweep.csv"):
-    trips = sorted(os.listdir(base_dir))
+DEFAULT_SWEEP_CSV = os.path.join(cfg.RESULTS_DIR, "hmm_param_sweep.csv")
+
+
+def sweep(base_dir=None, model_path=cfg.TUNED_MODEL_PATH, output=DEFAULT_SWEEP_CSV, sigmas=None, betas=None):
+    """Grid-searches (sigma, beta); returns the sorted results table (best first).
+
+    ``sigmas`` / ``betas`` default to the module grids; they can be overridden (e.g. for tests).
+    Trips whose context cannot be built (no candidates) are skipped; an empty set raises ValueError.
+    """
+    base_dir = base_dir or cfg.partition_dir("student_test")
+    sigmas = SIGMAS if sigmas is None else sigmas
+    betas = BETAS if betas is None else betas
+    trips = sorted(t for t in os.listdir(base_dir) if os.path.isdir(os.path.join(base_dir, t)))
     ctxs = [prepare_trip_context(t, base_dir, model_path) for t in trips]
     ctxs = [c for c in ctxs if "error" not in c]
+    if not ctxs:
+        raise ValueError(f"no usable trips found in {base_dir}")
     rows = []
-    for sigma, beta in itertools.product(SIGMAS, BETAS):
+    for sigma, beta in itertools.product(sigmas, betas):
         res = [decode_viterbi(c, sigma=sigma, beta=beta) for c in ctxs]
         rows.append({
             "sigma": sigma, "beta": beta,

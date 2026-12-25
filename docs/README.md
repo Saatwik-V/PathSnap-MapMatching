@@ -1,3 +1,29 @@
+# PathSnap documentation
+
+Read in this order. Everything is written for someone who has not seen the project before.
+
+| # | File | What it is |
+|---|---|---|
+| 00 | [00-gap-analysis.md](00-gap-analysis.md) | what was wrong or missing before the hardening pass (evidence first, then what happened to each gap) |
+| 01 | [01-overview-and-architecture.md](01-overview-and-architecture.md) | what PathSnap does, how it works, diagrams, exact metric definitions |
+| 02 | [02-what-changed.md](02-what-changed.md) | every change, why, which files, which commit |
+| 03 | [03-build-run-test.md](03-build-run-test.md) | step-by-step: install, test, run the API/UI/demo, Docker, rebuild from raw data |
+| 04 | [04-design-decisions.md](04-design-decisions.md) | decisions, alternatives, trade-offs, known limitations |
+| 05 | [05-interview-guide.md](05-interview-guide.md) | 60-second and 5-minute pitch, 30+ Q&A, glossary |
+| 06 | [06-methodology-audit.md](06-methodology-audit.md) | leakage and methodology audit: what is solid, what is weak, what could not be verified |
+| - | [results/](results/) | machine-generated evidence: headline-number check, test run, sanity-break run, reproduce-small output |
+| - | [demo/](demo/) | the offline trip viewer (HTML) and its screenshot |
+
+Quick start: `make setup && make check && make reproduce-small && make api` (details in 03).
+
+Files below this index describe the original hackathon work and belong to their authors (`saatwik.md`, `uttam.md`, `vikas_*.md`, the demo/viva guides, `GUIDE.md`). They were left as written; only broken paths or links were fixed.
+
+---
+
+## Original team work breakdown (hackathon plan)
+
+(The text below is the authors' original planning document, unchanged.)
+
 # PathSnap — Team Work Breakdown
 
 Master index for the team's division of labor. Each teammate has a dedicated,

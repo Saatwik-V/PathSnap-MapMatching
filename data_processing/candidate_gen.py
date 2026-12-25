@@ -11,20 +11,31 @@ that module for the complete feature list.
 """
 
 import os
-import glob
+import sys
+
 import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
+
+
 def process_trip_candidates(
     trip_id: str,
-    base_dir: str = "Student folder/train",
-    k_candidates: int = 10,
-    max_radius_m: float = 60.0
+    base_dir: str | None = None,
+    k_candidates: int = cfg.K_CANDIDATES,
 ) -> pd.DataFrame:
     """
     Extracts candidate road segments and features for a single trip.
+
+    The K nearest arcs are found with a KD-tree over arc MIDPOINTS (fast), and then scored with the
+    exact point-to-segment distance. Consequence: a very long arc whose midpoint is far from the GPS
+    point can be missed even if the point lies right next to it (see docs/04-design-decisions.md).
+    ``label_y`` is 1 when the candidate arc appears ANYWHERE in the trip's ground-truth route
+    (set membership, not time-aligned).
     """
+    base_dir = base_dir or cfg.partition_dir("train")
     trip_path = os.path.join(base_dir, trip_id)
     track_p = os.path.join(trip_path, f"{trip_id}.track")
     nodes_p = os.path.join(trip_path, f"{trip_id}.nodes")
@@ -37,16 +48,16 @@ def process_trip_candidates(
     track = pd.read_csv(track_p, sep=r"\s+", header=None, names=["lon", "lat", "time"])
     nodes = pd.read_csv(nodes_p, sep=r"\s+", header=None, names=["lon", "lat"])
     arcs = pd.read_csv(arcs_p, sep=r"\s+", header=None, names=["u", "v"])
-    
-    route_arcs = []
+
+    route_arcs: set[int] = set()
     if os.path.exists(route_p):
         route = pd.read_csv(route_p, sep=r"\s+", header=None, names=["arc_id"])
         route_arcs = set(route["arc_id"].values)
 
     # Dynamic local metric projection (meters)
     mean_lat = track["lat"].mean()
-    lat_m = 111139.0
-    lon_m = 111139.0 * np.cos(np.radians(mean_lat))
+    lat_m = cfg.METERS_PER_DEG_LAT
+    lon_m = cfg.METERS_PER_DEG_LAT * np.cos(np.radians(mean_lat))
 
     node_x = nodes["lon"].values * lon_m
     node_y = nodes["lat"].values * lat_m
@@ -79,13 +90,15 @@ def process_trip_candidates(
     gps_headings = np.arctan2(vy, vx)
 
     rows = []
+    # A road network with fewer arcs than K would make cKDTree return out-of-range indices; cap K.
+    k_eff = min(k_candidates, len(arcs))
     # Query spatial tree
     for i in range(N_pts):
         px, py = pt_x[i], pt_y[i]
         t_sec = track["time"].iloc[i]
-        
+
         # Query k nearest arcs
-        dists, cand_arc_ids = tree.query([px, py], k=k_candidates)
+        dists, cand_arc_ids = tree.query([px, py], k=k_eff)
         if np.isscalar(cand_arc_ids):
             cand_arc_ids = [cand_arc_ids]
 
@@ -141,17 +154,18 @@ def process_trip_candidates(
     return pd.DataFrame(rows)
 
 def build_dataset(
-    data_dir: str = "Student folder/train",
-    output_csv: str = "results/train_features.csv",
-    max_trips: int = 10
+    data_dir: str | None = None,
+    output_csv: str = cfg.TRAIN_FEATURES_CSV,
+    max_trips: int = 10,
 ):
     """
     Builds the candidate features dataset across trips.
     """
+    data_dir = data_dir or cfg.partition_dir("train")
     os.makedirs(os.path.dirname(output_csv), exist_ok=True)
     trip_dirs = sorted([d for d in os.listdir(data_dir) if os.path.isdir(os.path.join(data_dir, d))])
     selected_trips = trip_dirs[:max_trips]
-    
+
     print(f"Building candidate feature dataset for {len(selected_trips)} trips from {data_dir}...")
     dfs = []
     for idx, t in enumerate(selected_trips):

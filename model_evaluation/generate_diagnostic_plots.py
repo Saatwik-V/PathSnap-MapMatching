@@ -10,16 +10,18 @@ evaluation scripts -- never fabricated.
 
 import os
 import sys
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import joblib
-import matplotlib.pyplot as plt
 import seaborn as sns
-from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
+from sklearn.metrics import ConfusionMatrixDisplay, confusion_matrix
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
 from feature_engineering.extract_features import FEATURE_COLS
 from hmm_viterbi.viterbi import reconstruct_route
+from model_io import load_model_bundle
 
 sns.set_style("whitegrid")
 DPI = 300
@@ -31,7 +33,7 @@ def plot_confusion_matrix(
     output_path: str = "results/plots/confusion_matrix_champion.png",
 ):
     df = pd.read_csv(test_csv)
-    bundle = joblib.load(model_path)
+    bundle = load_model_bundle(model_path)
     model, scaler, model_name = bundle["model"], bundle.get("scaler"), bundle.get("model_name", "model")
 
     X = df[FEATURE_COLS].values
@@ -115,9 +117,9 @@ def plot_hmm_continuity_gain(
 
 def plot_static_route_map(
     trip_id: str = "00000007",
-    base_dir: str = "Student folder/student_test",
-    model_path: str = "results/best_tuned_model.joblib",
-    output_path: str = "results/plots/static_route_map.png",
+    base_dir: str | None = None,
+    model_path: str = cfg.TUNED_MODEL_PATH,
+    output_path: str = os.path.join(cfg.PLOTS_DIR, "static_route_map.png"),
 ):
     """
     A matplotlib-rendered static geographical map (raw GPS, road network, reference
@@ -126,6 +128,7 @@ def plot_static_route_map(
     exported view" the Deliverables doc requires in the report itself. The full
     interactive versions live in results/maps/.
     """
+    base_dir = base_dir or cfg.partition_dir("student_test")
     trip_path = os.path.join(base_dir, trip_id)
     track = pd.read_csv(os.path.join(trip_path, f"{trip_id}.track"), sep=r"\s+", header=None, names=["lon", "lat", "time"])
     nodes = pd.read_csv(os.path.join(trip_path, f"{trip_id}.nodes"), sep=r"\s+", header=None, names=["lon", "lat"])
@@ -248,8 +251,8 @@ def plot_training_histories(
     validation_scores_) and HistGradientBoosting (train_score_/validation_score_, stored as
     negative loss). Logistic Regression (lbfgs), k-NN and Random Forest keep no epoch history.
     """
-    mlp = joblib.load(mlp_path)["model"]
-    hgb = joblib.load(histgb_path)["model"]
+    mlp = load_model_bundle(mlp_path)["model"]
+    hgb = load_model_bundle(histgb_path)["model"]
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
 
     ep = np.arange(1, len(mlp.loss_curve_) + 1)

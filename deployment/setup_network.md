@@ -82,7 +82,8 @@ Expected output from Laptop 2:
   "machine": "Laptop 1",
   "client_connected": "192.168.1.110",
   "timestamp": "2026-11-18T10:31:58.899451",
-  "pre_lunch_checkpoint": "READY"
+  "model": {"available": true, "file": "best_tuned_model.joblib"},
+  "dataset": {"trips_found": 10}
 }
 ```
 

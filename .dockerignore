@@ -1,0 +1,14 @@
+.git
+.venv
+venv
+data
+Student folder
+build
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.env
+.env.*
+tests
+docs

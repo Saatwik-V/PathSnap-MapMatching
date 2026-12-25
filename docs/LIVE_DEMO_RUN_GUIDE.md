@@ -108,7 +108,7 @@ Follow this exact step-by-step sequence when the faculty panel arrives:
 
 ### Minute 1: Handover Documentation & System Architecture
 1. **Hand over the Technical Report**:
-   - Open or hand over [PathSnap_Technical_Report.pdf](file:///Users/saatwik/Documents/ML_hackathon/report/PathSnap_Technical_Report.pdf).
+   - Open or hand over [PathSnap_Technical_Report.pdf](../report/PathSnap_Technical_Report.pdf).
    - Point out: *"Our full technical report contains the 5-model benchmark, Bayesian tuning logs, HMM continuity gain charts, and mathematical feature justifications."*
 2. **Explain the 2-Laptop Distributed Topology**:
    - Show Laptop 1: *"Laptop 1 is our isolated model server and ground-truth vault. It hosts the 12-feature model and HMM Viterbi decoder. The ground-truth `.route` files remain quarantined here."*

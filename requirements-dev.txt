@@ -1,0 +1,10 @@
+# Development and test tools (not needed to run the API or the scripts).
+# Install together with the runtime lock:  pip install -r requirements-lock.txt -r requirements-dev.txt
+pytest==9.2.0
+pytest-cov==7.1.0
+httpx==0.29.0        # required by FastAPI's TestClient
+ruff==0.17.8
+mypy==2.5.0
+pyyaml==6.0.5        # tests/test_docker_files.py parses docker-compose.yml
+# Only for `make demo-screenshot` (renders the demo viewer to a PNG):
+playwright==1.63.0

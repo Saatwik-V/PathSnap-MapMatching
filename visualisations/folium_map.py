@@ -5,9 +5,14 @@ Generates multi-layer interactive maps for trips.
 """
 
 import os
+import sys
+
 import folium
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
 
 LEGEND_HTML = """
 <div style="
@@ -40,8 +45,8 @@ def _compute_point_speeds(track_df: pd.DataFrame) -> np.ndarray:
     t = track_df["timestamp"].values if "timestamp" in track_df.columns else track_df["time"].values
 
     mean_lat = lat.mean()
-    lat_m = 111139.0
-    lon_m = 111139.0 * np.cos(np.radians(mean_lat))
+    lat_m = cfg.METERS_PER_DEG_LAT
+    lon_m = cfg.METERS_PER_DEG_LAT * np.cos(np.radians(mean_lat))
 
     x = lon * lon_m
     y = lat * lat_m
@@ -100,7 +105,7 @@ def build_trip_map(
         ]
         max_arcs = 4000
         if len(relevant_arcs) > max_arcs:
-            relevant_arcs = relevant_arcs.sample(max_arcs, random_state=42)
+            relevant_arcs = relevant_arcs.sample(max_arcs, random_state=cfg.SEED)
 
         segments = [
             [
@@ -181,7 +186,7 @@ def build_trip_map(
     # Floating legend (fixed position, always visible regardless of toggled layers)
     legend = LEGEND_HTML
     if route_arcs is None:
-        legend = "\n".join(l for l in LEGEND_HTML.splitlines() if "Ground-Truth Reference Route" not in l)
+        legend = "\n".join(ln for ln in LEGEND_HTML.splitlines() if "Ground-Truth Reference Route" not in ln)
     m.get_root().html.add_child(folium.Element(legend))
 
     return m

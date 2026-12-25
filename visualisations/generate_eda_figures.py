@@ -5,16 +5,17 @@ Outputs: results/plots/eda_trip_<id>_network.png, results/maps/eda_train_trip_<i
 """
 import os
 import sys
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
+from data_processing.eda import classify_region
 from visualisations.folium_map import build_trip_map
 
-from data_processing.eda import classify_region
-
-BASE = "Student folder/train"
+BASE = cfg.partition_dir("train")
 TRIP = "00000061"
 
 

@@ -1,5 +1,7 @@
 > Full technical guide. The [README](../README.md) is the short version.
 
+> Update (hardening pass): paths and constants now live in `pathsnap_config.py`, the API validates trip ids, `route_continuity` is the strict directed definition, and there is a `Makefile` and a pytest suite. See [docs/README.md](README.md) for the new documentation set; the steps below remain valid for the original two-laptop flow.
+
 # PathSnap: Map-Matching & Route Reconstruction
 
 **UE24CS352A Machine Learning Hackathon, PES University**

@@ -6,41 +6,31 @@ Mandatory Hackathon Deliverable | Strict GroupKFold Leakage Prevention
 import os
 import sys
 import time
+
 import joblib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
-import seaborn as sns
-
-from sklearn.model_selection import GroupKFold
-from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.neighbors import KNeighborsClassifier
-from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
-from sklearn.neural_network import MLPClassifier
 from sklearn.metrics import f1_score, log_loss
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
+from model_training.splits import trip_grouped_splits
 
-FEATURE_COLS = [
-    "perp_dist",
-    "proj_ratio",
-    "heading_error",
-    "heading_cos",
-    "arc_length",
-    "dist_to_start",
-    "dist_to_end",
-    "speed_mps",
-    "delta_t",
-    "candidate_rank",
-    "dist_diff_endpoints",
-    "traversal_time_est",
-]
+FEATURE_COLS = cfg.FEATURE_COLS
+SEED = cfg.SEED
+
 
 def run_5_model_study(
-    csv_path: str = "results/train_features.csv",
-    output_dir: str = "results",
-    plot_dir: str = "results/plots"
+    csv_path: str = cfg.TRAIN_FEATURES_CSV,
+    output_dir: str = cfg.RESULTS_DIR,
+    plot_dir: str = cfg.PLOTS_DIR,
+    student_test_dir: str | None = None,
 ):
     os.makedirs(output_dir, exist_ok=True)
     os.makedirs(plot_dir, exist_ok=True)
@@ -68,7 +58,7 @@ def run_5_model_study(
             "family": "Linear & Probabilistic",
             "config": "max_iter=1000, class_weight='balanced'",
             "scaler": True,
-            "clf": LogisticRegression(max_iter=1000, class_weight="balanced", random_state=42)
+            "clf": LogisticRegression(max_iter=1000, class_weight="balanced", random_state=SEED)
         },
         {
             "name": "Distance-Weighted k-NN",
@@ -82,27 +72,26 @@ def run_5_model_study(
             "family": "Ensemble (Bagging)",
             "config": "n_estimators=100, max_depth=12, n_jobs=-1",
             "scaler": False,
-            "clf": RandomForestClassifier(n_estimators=100, max_depth=12, random_state=42, n_jobs=-1)
+            "clf": RandomForestClassifier(n_estimators=100, max_depth=12, random_state=SEED, n_jobs=-1)
         },
         {
             "name": "Histogram Gradient Boosting",
             "family": "Boosting",
             "config": "max_iter=100, learning_rate=0.08, l2_regularization=0.1",
             "scaler": False,
-            "clf": HistGradientBoostingClassifier(max_iter=100, learning_rate=0.08, l2_regularization=0.1, random_state=42)
+            "clf": HistGradientBoostingClassifier(max_iter=100, learning_rate=0.08, l2_regularization=0.1, random_state=SEED)
         },
         {
             "name": "Multi-Layer Perceptron (MLP)",
             "family": "Neural Network",
             "config": "hidden_layers=(64, 32), early_stopping=True, max_iter=150",
             "scaler": True,
-            "clf": MLPClassifier(hidden_layer_sizes=(64, 32), max_iter=150, early_stopping=True, random_state=42)
+            "clf": MLPClassifier(hidden_layer_sizes=(64, 32), max_iter=150, early_stopping=True, random_state=SEED)
         }
     ]
 
     n_splits = min(5, n_trips) if n_trips >= 3 else 2
-    print(f"Enforcing GroupKFold with {n_splits} splits (grouped by trip_id)...\n")
-    gkf = GroupKFold(n_splits=n_splits)
+    print(f"Enforcing GroupKFold with {n_splits} splits (grouped by trip_id, leakage-checked)...\n")
 
     results_table = []
     trained_models = {}
@@ -121,7 +110,7 @@ def run_5_model_study(
         train_times = []
         inf_times = []
 
-        for fold, (train_idx, val_idx) in enumerate(gkf.split(X, y, groups=groups)):
+        for train_idx, val_idx in trip_grouped_splits(groups, n_splits):
             X_tr, y_tr = X[train_idx], y[train_idx]
             X_va, y_val = X[val_idx], y[val_idx]
             val_df = df.iloc[val_idx].copy()
@@ -193,7 +182,7 @@ def run_5_model_study(
     # fitted model is temporarily dumped to disk and passed through hmm_viterbi.viterbi
     # (reused as-is, rather than duplicating the decoder here).
     student_test_csv = os.path.join(output_dir, "test_features.csv")
-    hmm_base_dir = "Student folder/student_test"
+    hmm_base_dir = student_test_dir or cfg.partition_dir("student_test")
     tmp_model_path = os.path.join(output_dir, "_tmp_model_eval.joblib")
 
     continuity_by_model = {}
@@ -263,7 +252,7 @@ def run_5_model_study(
 
 def plot_comparisons(df: pd.DataFrame, plot_dir: str):
     palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]
-    
+
     # 1. Macro F1 Plot
     plt.figure(figsize=(9, 4.5))
     bars = plt.bar(df["Model"], df["CV Macro F1"], color=palette, edgecolor="black", alpha=0.85)

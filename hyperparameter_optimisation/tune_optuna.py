@@ -4,35 +4,27 @@ Tunes the champion model family selected by model_training/train_5_models.py
 using group-aware cross-validation (grouped by trip_id) to avoid leakage.
 """
 
-import os
-import time
 import json
+import os
+import sys
+import time
+
 import joblib
 import numpy as np
-import pandas as pd
 import optuna
+import pandas as pd
 from optuna.samplers import TPESampler
-
-from sklearn.model_selection import GroupKFold
-from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.neural_network import MLPClassifier
 from sklearn.metrics import f1_score, log_loss
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import StandardScaler
 
-FEATURE_COLS = [
-    "perp_dist",
-    "proj_ratio",
-    "heading_error",
-    "heading_cos",
-    "arc_length",
-    "dist_to_start",
-    "dist_to_end",
-    "speed_mps",
-    "delta_t",
-    "candidate_rank",
-    "dist_diff_endpoints",
-    "traversal_time_est",
-]
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
+from model_training.splits import trip_grouped_splits
+
+FEATURE_COLS = cfg.FEATURE_COLS
+SEED = cfg.SEED
 
 # The 5-model benchmark (model_training/train_5_models.py) on the full 80-trip
 # training set picked MLP as the top CV Macro F1 (0.7984), with HistGradientBoosting
@@ -55,7 +47,7 @@ def _build_model(family: str, trial: optuna.Trial):
             "min_samples_leaf": trial.suggest_int("min_samples_leaf", 10, 200),
         }
         clf = HistGradientBoostingClassifier(
-            max_iter=150, random_state=42, **params
+            max_iter=150, random_state=SEED, **params
         )
         return clf, params, False  # no scaler needed
     elif family == "mlp":
@@ -73,7 +65,7 @@ def _build_model(family: str, trial: optuna.Trial):
             "learning_rate_init": trial.suggest_float("learning_rate_init", 1e-4, 1e-1, log=True),
         }
         clf = MLPClassifier(
-            max_iter=200, early_stopping=True, random_state=42, **params
+            max_iter=200, early_stopping=True, random_state=SEED, **params
         )
         return clf, params, True  # needs scaler
     else:
@@ -81,9 +73,8 @@ def _build_model(family: str, trial: optuna.Trial):
 
 
 def _cv_macro_f1(clf_builder, X, y, groups, n_splits=3, needs_scaler=False):
-    gkf = GroupKFold(n_splits=n_splits)
-    fold_f1, fold_top1, fold_ll = [], [], []
-    for train_idx, val_idx in gkf.split(X, y, groups=groups):
+    fold_f1, fold_ll = [], []
+    for train_idx, val_idx in trip_grouped_splits(groups, n_splits):
         X_tr, X_va = X[train_idx], X[val_idx]
         y_tr, y_va = y[train_idx], y[val_idx]
 
@@ -106,8 +97,8 @@ def _cv_macro_f1(clf_builder, X, y, groups, n_splits=3, needs_scaler=False):
 
 
 def run_optuna_study(
-    csv_path: str = "results/train_features.csv",
-    output_dir: str = "results",
+    csv_path: str = cfg.TRAIN_FEATURES_CSV,
+    output_dir: str = cfg.RESULTS_DIR,
     family: str = CHAMPION_FAMILY,
     n_trials: int = 30,
     n_splits: int = 3,
@@ -134,7 +125,7 @@ def run_optuna_study(
         trial_log.append({"trial": trial.number, **params, "cv_macro_f1": f1, "log_loss": ll})
         return f1
 
-    sampler = TPESampler(seed=42)
+    sampler = TPESampler(seed=SEED)
     study = optuna.create_study(direction="maximize", sampler=sampler)
 
     t0 = time.time()
@@ -159,14 +150,10 @@ def run_optuna_study(
     if needs_scaler:
         scaler = StandardScaler()
         X_scaled = scaler.fit_transform(X)
-        t0 = time.time()
         tuned_clf.fit(X_scaled, y)
-        tuned_train_time = time.time() - t0
     else:
         scaler = None
-        t0 = time.time()
         tuned_clf.fit(X, y)
-        tuned_train_time = time.time() - t0
 
     tuned_path = os.path.join(output_dir, "best_tuned_model.joblib")
     joblib.dump(
@@ -174,6 +161,7 @@ def run_optuna_study(
         tuned_path,
     )
     print(f"Saved tuned model to: {tuned_path}")
+    print("NOTE: the model file changed; run `make model-checksums` so the integrity manifest matches.")
 
     # ---- Build Tuned vs Untuned comparison table ----
     comparison_csv = os.path.join(output_dir, "five_model_comparison.csv")
@@ -216,7 +204,7 @@ def run_optuna_study(
     # model's student-test numbers, which overstated the tuning gain).
     untuned_top1, untuned_ll_test, untuned_f1_test = np.nan, np.nan, np.nan
     if untuned_row and family == "histgb" and os.path.exists(test_path):
-        base_clf = HistGradientBoostingClassifier(max_iter=100, learning_rate=0.08, l2_regularization=0.1, random_state=42)
+        base_clf = HistGradientBoostingClassifier(max_iter=100, learning_rate=0.08, l2_regularization=0.1, random_state=SEED)
         base_clf.fit(X, y)
         probs_u = base_clf.predict_proba(Xt)[:, 1]
         untuned_ll_test = log_loss(yt, probs_u)

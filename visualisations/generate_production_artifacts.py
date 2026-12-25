@@ -7,9 +7,11 @@ without running Python.
 
 import os
 import sys
+
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
 from hmm_viterbi.viterbi import reconstruct_route
 from visualisations.folium_map import build_trip_map
 
@@ -48,10 +50,11 @@ def generate_trip_map(trip_id: str, base_dir: str, model_path: str, output_dir: 
 
 
 def generate_all(
-    base_dir: str = "Student folder/student_test",
-    model_path: str = "results/best_tuned_model.joblib",
-    output_dir: str = "results/maps",
+    base_dir: str | None = None,
+    model_path: str = cfg.TUNED_MODEL_PATH,
+    output_dir: str = cfg.MAPS_DIR,
 ) -> list:
+    base_dir = base_dir or cfg.partition_dir("student_test")
     trips = sorted(os.listdir(base_dir))
     print(f"Generating production Folium maps for {len(trips)} student-test trips...")
     paths = []
@@ -67,8 +70,8 @@ def generate_all(
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base_dir", default="Student folder/student_test")
-    parser.add_argument("--model_path", default="results/best_tuned_model.joblib")
-    parser.add_argument("--output_dir", default="results/maps")
+    parser.add_argument("--base_dir", default=cfg.partition_dir("student_test"))
+    parser.add_argument("--model_path", default=cfg.TUNED_MODEL_PATH)
+    parser.add_argument("--output_dir", default=cfg.MAPS_DIR)
     args = parser.parse_args()
     generate_all(args.base_dir, args.model_path, args.output_dir)

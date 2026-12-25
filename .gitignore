@@ -32,3 +32,41 @@ results/_tmp_*.joblib
 
 # Intermediate report build output (HTML); regenerate with report/build_report.py
 report/_build/
+
+# ---- added by the hardening pass ----
+# Secrets and credentials: never commit. Use .env.example-style placeholders only (none are needed today).
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+*.token
+secrets.*
+credentials*.json
+
+# Local data (course dataset and the synthetic toy dataset); keep out of git
+data/
+dataset/
+
+# Test, coverage, lint and type-check output
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*~
+
+# Build / packaging output
+build/
+dist/
+*.egg-info/
