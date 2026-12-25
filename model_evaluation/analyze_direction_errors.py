@@ -12,11 +12,13 @@ This is a post-hoc diagnostic only: nothing here feeds training, tuning or model
 """
 import os
 import sys
+
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from hmm_viterbi.viterbi import prepare_trip_context, decode_viterbi
+import pathsnap_config as cfg
+from hmm_viterbi.viterbi import decode_viterbi, prepare_trip_context
 
 
 def analyse_trip(base_dir, trip_id, model_path):
@@ -63,13 +65,13 @@ def analyse_trip(base_dir, trip_id, model_path):
 
 
 if __name__ == "__main__":
-    model = "results/best_tuned_model.joblib"
+    model = cfg.TUNED_MODEL_PATH
     rows = []
     for part in ("student_test", "evaluator_test"):
-        base = os.path.join("Student folder", part)
+        base = cfg.partition_dir(part)
         if not os.path.isdir(base):
             continue
         for t in sorted(os.listdir(base)):
             rows.append(analyse_trip(base, t, model))
             print(rows[-1])
-    pd.DataFrame(rows).to_csv("results/direction_error_analysis.csv", index=False)
+    pd.DataFrame(rows).to_csv(os.path.join(cfg.RESULTS_DIR, "direction_error_analysis.csv"), index=False)

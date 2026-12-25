@@ -12,15 +12,17 @@ Transition     : P(a_{t+1} | a_t) propto exp(-|d_graph(a_t, a_{t+1}) - d_greatci
 
 import os
 import sys
+
+import networkx as nx
 import numpy as np
 import pandas as pd
-import networkx as nx
-import joblib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from feature_engineering.extract_features import extract_features_for_trip, FEATURE_COLS
+import pathsnap_config as cfg
+from feature_engineering.extract_features import FEATURE_COLS, extract_features_for_trip
+from model_io import load_model_bundle
 
-MIN_PROB = 1e-6
+MIN_PROB = 1e-6  # floor so log() never sees 0 (also the transition probability when no path exists)
 EARTH_RADIUS_M = 6371000.0
 
 
@@ -56,7 +58,7 @@ def load_trip_graph(trip_id: str, base_dir: str):
     return G, arc_endpoints, arc_lengths, nodes, arcs
 
 
-GRAPH_SEARCH_CUTOFF_M = 400.0  # beyond this, two arcs are treated as effectively disconnected
+GRAPH_SEARCH_CUTOFF_M = cfg.GRAPH_SEARCH_CUTOFF_M  # beyond this, two arcs are treated as effectively disconnected
 
 
 class GraphDistanceIndex:
@@ -109,7 +111,8 @@ class GraphDistanceIndex:
 
 
 def load_classifier(model_path: str):
-    bundle = joblib.load(model_path)
+    """Loads (model, scaler, model_name) via model_io: SHA-256 checked against the manifest and cached."""
+    bundle = load_model_bundle(model_path)
     return bundle["model"], bundle.get("scaler", None), bundle.get("model_name", "model")
 
 
@@ -198,9 +201,9 @@ def repair_route_gaps(arc_sequence: list, G: nx.DiGraph, arc_endpoints: dict, di
 
 def prepare_trip_context(
     trip_id: str,
-    base_dir: str = "Student folder/train",
-    model_path: str = "results/best_tuned_model.joblib",
-    k_candidates: int = 10,
+    base_dir: str | None = None,
+    model_path: str = cfg.TUNED_MODEL_PATH,
+    k_candidates: int = cfg.K_CANDIDATES,
 ) -> dict:
     """
     Runs candidate generation + classifier scoring + graph construction for one trip.
@@ -208,6 +211,7 @@ def prepare_trip_context(
     decode_viterbi() can be called repeatedly (e.g. during a parameter sweep) without
     re-running candidate generation or re-scoring the classifier each time.
     """
+    base_dir = base_dir or cfg.partition_dir("train")
     model, scaler, model_name = load_classifier(model_path)
 
     candidates_df = extract_features_for_trip(trip_id, base_dir=base_dir, k_candidates=k_candidates)
@@ -237,10 +241,10 @@ def prepare_trip_context(
 
     # Great-circle distance between consecutive raw GPS points.
     gc_dist = np.zeros(len(timesteps))
-    for i in range(1, len(timesteps)):
-        p_prev = track.iloc[timesteps[i - 1]]
-        p_curr = track.iloc[timesteps[i]]
-        gc_dist[i] = _haversine_m(p_prev["lon"], p_prev["lat"], p_curr["lon"], p_curr["lat"])
+    if len(timesteps) > 1:
+        lons = track["lon"].values[timesteps]
+        lats = track["lat"].values[timesteps]
+        gc_dist[1:] = _haversine_m(lons[:-1], lats[:-1], lons[1:], lats[1:])
 
     return {
         "trip_id": trip_id,
@@ -255,7 +259,7 @@ def prepare_trip_context(
     }
 
 
-def decode_viterbi(ctx: dict, sigma: float = 25.0, beta: float = 50.0, repair_gaps: bool = True) -> dict:
+def decode_viterbi(ctx: dict, sigma: float = cfg.HMM_SIGMA_M, beta: float = cfg.HMM_BETA_M, repair_gaps: bool = True) -> dict:
     """
     Cheap step: given a precomputed trip context (see prepare_trip_context), decodes the
     HMM with the given (sigma, beta) and returns the predicted sequence plus metrics,
@@ -274,6 +278,8 @@ def decode_viterbi(ctx: dict, sigma: float = 25.0, beta: float = 50.0, repair_ga
     gc_dist = ctx["gc_dist"]
     route_arcs = ctx["route_arcs"]
     T = len(candidates_per_t)
+    if T == 0:
+        raise ValueError("decode_viterbi needs at least one timestep with candidates")
 
     # ---- Classifier-only baseline: pick arg-max probability candidate at each timestep ----
     classifier_only_seq = [max(cands, key=lambda c: c[1])[0] for cands in candidates_per_t]
@@ -311,6 +317,7 @@ def decode_viterbi(ctx: dict, sigma: float = 25.0, beta: float = 50.0, repair_ga
 
     # ---- Backtrack ----
     last_arc = max(V[T - 1], key=V[T - 1].get)
+    best_log_prob = float(V[T - 1][last_arc])  # log of the joint probability of the best path
     hmm_seq = [last_arc]
     for t in range(T - 1, 0, -1):
         last_arc = backptr[t][hmm_seq[-1]]
@@ -340,6 +347,7 @@ def decode_viterbi(ctx: dict, sigma: float = 25.0, beta: float = 50.0, repair_ga
         # Per-timestep decode (length T, one arc per GPS observation) -- the unit that
         # pointwise accuracy / Top-1 / Macro F1 are defined over. Repair never changes it.
         "predicted_arc_ids": hmm_seq,
+        "best_log_prob": best_log_prob,
         # Connected route: per-timestep decode plus spliced bridge arcs. Longer than T,
         # so it is used for continuity and map drawing, never for per-observation metrics.
         "repaired_route_arc_ids": final_seq,
@@ -360,11 +368,11 @@ def decode_viterbi(ctx: dict, sigma: float = 25.0, beta: float = 50.0, repair_ga
 
 def reconstruct_route(
     trip_id: str,
-    base_dir: str = "Student folder/train",
-    model_path: str = "results/best_tuned_model.joblib",
-    sigma: float = 25.0,
-    beta: float = 50.0,
-    k_candidates: int = 10,
+    base_dir: str | None = None,
+    model_path: str = cfg.TUNED_MODEL_PATH,
+    sigma: float = cfg.HMM_SIGMA_M,
+    beta: float = cfg.HMM_BETA_M,
+    k_candidates: int = cfg.K_CANDIDATES,
     repair_gaps: bool = True,
 ) -> dict:
     """
@@ -377,7 +385,7 @@ def reconstruct_route(
     return decode_viterbi(ctx, sigma=sigma, beta=beta, repair_gaps=repair_gaps)
 
 
-def evaluate_trips(trip_ids: list, base_dir: str, model_path: str, sigma: float = 25.0, beta: float = 50.0) -> pd.DataFrame:
+def evaluate_trips(trip_ids: list, base_dir: str, model_path: str, sigma: float = cfg.HMM_SIGMA_M, beta: float = cfg.HMM_BETA_M) -> pd.DataFrame:
     rows = []
     for tid in trip_ids:
         r = reconstruct_route(tid, base_dir=base_dir, model_path=model_path, sigma=sigma, beta=beta)
@@ -400,10 +408,10 @@ def evaluate_trips(trip_ids: list, base_dir: str, model_path: str, sigma: float 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base_dir", default="Student folder/train")
-    parser.add_argument("--model_path", default="results/best_tuned_model.joblib")
+    parser.add_argument("--base_dir", default=cfg.partition_dir("train"))
+    parser.add_argument("--model_path", default=cfg.TUNED_MODEL_PATH)
     parser.add_argument("--n_trips", type=int, default=10)
-    parser.add_argument("--output", default="results/hmm_vs_classifier.csv")
+    parser.add_argument("--output", default=os.path.join(cfg.RESULTS_DIR, "hmm_vs_classifier.csv"))
     args = parser.parse_args()
 
     trips = sorted(os.listdir(args.base_dir))[: args.n_trips]

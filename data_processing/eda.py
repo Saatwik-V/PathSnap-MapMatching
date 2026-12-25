@@ -27,6 +27,9 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import networkx as nx
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
+
 # Configure Matplotlib styling for high-clarity technical report figures
 plt.style.use('seaborn-v0_8-whitegrid' if 'seaborn-v0_8-whitegrid' in plt.style.available else 'default')
 plt.rcParams['font.sans-serif'] = 'DejaVu Sans'
@@ -37,16 +40,14 @@ plt.rcParams['grid.linestyle'] = '--'
 plt.rcParams['grid.alpha'] = 0.7
 
 def find_dataset_dir():
-    candidates = [
-        "Student folder",
-        os.path.join("ML hackathon", "Student folder"),
-        os.path.join("..", "Student folder"),
-        os.path.join("..", "ML hackathon", "Student folder")
-    ]
-    for c in candidates:
-        if os.path.exists(os.path.join(c, "train")):
-            return os.path.abspath(c)
-    raise FileNotFoundError("Could not locate 'Student folder/train' in repository.")
+    """Dataset root (needs a train/ folder). Uses pathsnap_config: $PATHSNAP_DATA_DIR, ./data, ./Student folder."""
+    root = cfg.find_data_root()
+    if root and os.path.isdir(os.path.join(root, "train")):
+        return os.path.abspath(root)
+    raise FileNotFoundError(
+        "Could not locate the dataset. Put 'Student folder/' (with train/, student_test/) in the repository root "
+        "or set PATHSNAP_DATA_DIR. See docs/03-build-run-test.md."
+    )
 
 def classify_region(mean_lon, mean_lat):
     """Categorizes global coordinate cluster based on geographic centroid."""

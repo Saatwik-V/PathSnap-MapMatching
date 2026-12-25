@@ -22,22 +22,11 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pathsnap_config as cfg
 from data_processing.candidate_gen import process_trip_candidates
 
-FEATURE_COLS = [
-    "perp_dist",
-    "proj_ratio",
-    "heading_error",
-    "heading_cos",
-    "arc_length",
-    "dist_to_start",
-    "dist_to_end",
-    "speed_mps",
-    "delta_t",
-    "candidate_rank",
-    "dist_diff_endpoints",
-    "traversal_time_est",
-]
+# Single definition lives in pathsnap_config; re-exported here because other modules import it from here.
+FEATURE_COLS = cfg.FEATURE_COLS
 
 
 def _point_kinematics(track: pd.DataFrame) -> pd.DataFrame:
@@ -47,8 +36,8 @@ def _point_kinematics(track: pd.DataFrame) -> pd.DataFrame:
     t = track["time"].values
 
     mean_lat = lat.mean()
-    lat_m = 111139.0
-    lon_m = 111139.0 * np.cos(np.radians(mean_lat))
+    lat_m = cfg.METERS_PER_DEG_LAT
+    lon_m = cfg.METERS_PER_DEG_LAT * np.cos(np.radians(mean_lat))
 
     x = lon * lon_m
     y = lat * lat_m
@@ -71,7 +60,7 @@ def _point_kinematics(track: pd.DataFrame) -> pd.DataFrame:
     })
 
 
-def extract_features_for_trip(trip_id: str, base_dir: str, k_candidates: int = 10) -> pd.DataFrame:
+def extract_features_for_trip(trip_id: str, base_dir: str, k_candidates: int = cfg.K_CANDIDATES) -> pd.DataFrame:
     """Generates candidates for one trip and attaches the full 12-feature set."""
     candidates_df = process_trip_candidates(trip_id, base_dir=base_dir, k_candidates=k_candidates)
     if candidates_df.empty:
@@ -95,7 +84,7 @@ def build_dataset(
     data_dir: str,
     output_csv: str,
     max_trips: int = None,
-    k_candidates: int = 10,
+    k_candidates: int = cfg.K_CANDIDATES,
 ) -> pd.DataFrame:
     """Builds the 12-feature candidate dataset across all (or the first max_trips) trips in data_dir."""
     os.makedirs(os.path.dirname(output_csv), exist_ok=True)
@@ -122,11 +111,11 @@ def build_dataset(
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--train_dir", default="Student folder/train")
-    parser.add_argument("--test_dir", default="Student folder/student_test")
-    parser.add_argument("--train_out", default="results/train_features.csv")
-    parser.add_argument("--test_out", default="results/test_features.csv")
-    parser.add_argument("--k_candidates", type=int, default=10)
+    parser.add_argument("--train_dir", default=cfg.partition_dir("train"))
+    parser.add_argument("--test_dir", default=cfg.partition_dir("student_test"))
+    parser.add_argument("--train_out", default=cfg.TRAIN_FEATURES_CSV)
+    parser.add_argument("--test_out", default=cfg.TEST_FEATURES_CSV)
+    parser.add_argument("--k_candidates", type=int, default=cfg.K_CANDIDATES)
     args = parser.parse_args()
 
     build_dataset(args.train_dir, args.train_out, k_candidates=args.k_candidates)

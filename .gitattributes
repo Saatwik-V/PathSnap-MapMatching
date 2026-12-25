@@ -1,0 +1,4 @@
+# Keep model pickles and images byte-for-byte (their SHA-256 is checked by model_io.py)
+*.joblib binary
+*.png binary
+*.pdf binary

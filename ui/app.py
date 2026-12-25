@@ -12,6 +12,7 @@ import sys
 
 # Ensure local imports work
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+import pathsnap_config as cfg
 from visualisations.folium_map import build_trip_map
 
 st.set_page_config(
@@ -172,10 +173,10 @@ if evaluate_button:
                 # Load local trip files for background map layers
                 # Same partition priority as the API: evaluator_test first, student_test fallback.
                 trip_dir = next(
-                    (d for d in (os.path.join("Student folder", part, selected_trip)
+                    (d for d in (os.path.join(cfg.partition_dir(part), selected_trip)
                                  for part in ("evaluator_test", "student_test"))
                      if os.path.isdir(d)),
-                    os.path.join("Student folder", "student_test", selected_trip),
+                    os.path.join(cfg.partition_dir("student_test"), selected_trip),
                 )
                 
                 if os.path.exists(os.path.join(trip_dir, f"{selected_trip}.track")):
