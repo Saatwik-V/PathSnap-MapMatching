@@ -1,0 +1,84 @@
+# Recorded run of the full check suite
+# date: 2026-12-25T17:24Z   host: Linux x86_64   python: Python 3.13.18
+# commit base: 9e05494 (+ the docs commit that adds this file)
+
+$ ./scripts/check-no-secrets.sh
+OK: no secrets found in 152 files.
+
+$ ruff check .
+All checks passed!
+
+$ mypy
+Success: no issues found in 13 source files
+
+$ pytest tests --cov=... --durations=5
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+rootdir: .
+configfile: pyproject.toml
+plugins: anyio-4.16.0, cov-7.1.0
+collected 136 items
+tests/test_api.py ..............................                         [ 22%]
+tests/test_candidates.py ..........                                      [ 29%]
+tests/test_demo_map.py .....                                             [ 33%]
+tests/test_features.py ......                                            [ 37%]
+tests/test_hmm_tuning.py ........                                        [ 43%]
+tests/test_metrics.py ...........                                        [ 51%]
+tests/test_model_io.py ........                                          [ 57%]
+tests/test_pipeline_e2e.py ........                                      [ 63%]
+tests/test_repo_hygiene.py ............                                  [ 72%]
+tests/test_reproduce_small.py ...                                        [ 74%]
+tests/test_splits.py .....                                               [ 77%]
+tests/test_training_scripts.py ...                                       [ 80%]
+tests/test_viterbi.py ...........................                        [100%]
+=============================== warnings summary ===============================
+../../../...venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.13.18-final-0 _______________
+Name                                      Stmts   Miss  Cover
+-------------------------------------------------------------
+api/main.py                                 147     10    93%
+api/utils.py                                128      7    95%
+data_processing/candidate_gen.py            103     24    77%
+data_processing/eda.py                      201    201     0%
+feature_engineering/extract_features.py      69     13    81%
+hmm_viterbi/tune_hmm_params.py               30      1    97%
+hmm_viterbi/viterbi.py                      228     28    88%
+model_io.py                                  69      0   100%
+model_training/calibrate_model.py            50     50     0%
+model_training/splits.py                     15      0   100%
+model_training/train_5_models.py            194     36    81%
+pathsnap_config.py                           36     10    72%
+scripts/__init__.py                           0      0   100%
+scripts/build_demo_map.py                    72     13    82%
+scripts/check_partition_overlap.py           47     14    70%
+scripts/reproduce_small.py                   69      2    97%
+scripts/sanity_break.py                      40     40     0%
+scripts/screenshot_demo.py                   34     34     0%
+scripts/update_model_checksums.py             9      9     0%
+scripts/verify_headline_numbers.py           81     22    73%
+-------------------------------------------------------------
+TOTAL                                      1622    514    68%
+============================= slowest 5 durations ==============================
+30.40s call     tests/test_reproduce_small.py::test_reproduce_small_passes_end_to_end
+25.89s call     tests/test_training_scripts.py::test_five_model_study_writes_table_champion_and_plots
+24.63s call     tests/test_training_scripts.py::test_optuna_tuning_runs_with_a_fixed_seed
+5.33s call     tests/test_repo_hygiene.py::test_secret_scan_passes_on_the_repository
+2.49s call     tests/test_pipeline_e2e.py::test_training_is_deterministic_given_the_seed
+================== 136 passed, 1 warning in 97.09s (0:01:37) ===================
+
+$ python scripts/reproduce_small.py
+[PASS] model checksum best_tuned_model.joblib: matches results/model_checksums.sha256
+[PASS] model checksum best_model.joblib: matches results/model_checksums.sha256
+[PASS] tuned model Top-1 on student-test: recomputed 84.99% vs saved 84.99%
+[PASS] tuned model macro F1 on student-test: recomputed 0.7937 vs saved 0.7937
+[PASS] tuned model log loss on student-test: recomputed 0.4719 vs saved 0.4719
+[PASS] README headline numbers vs result files: 11/11 match
+
+Small trip-grouped CV on the 10 committed student-test trips (NOT the headline protocol: 10 trips, 5 folds of 2 trips):
+[PASS] deterministic HistGradientBoosting (defaults of the benchmark): two runs identical: CV macro F1 0.7800, CV Top-1 83.81%
+[PASS] deterministic Logistic Regression: two runs identical: CV macro F1 0.7287, CV Top-1 82.41%
+
+Wrote build/reproduce_small/small_cv.csv; finished in 38 s
+ALL CHECKS PASSED
