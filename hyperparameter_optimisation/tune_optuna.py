@@ -11,14 +11,13 @@ import time
 
 import joblib
 import numpy as np
-import pandas as pd
 import optuna
+import pandas as pd
 from optuna.samplers import TPESampler
-
-from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.neural_network import MLPClassifier
 from sklearn.metrics import f1_score, log_loss
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pathsnap_config as cfg
@@ -74,7 +73,7 @@ def _build_model(family: str, trial: optuna.Trial):
 
 
 def _cv_macro_f1(clf_builder, X, y, groups, n_splits=3, needs_scaler=False):
-    fold_f1, fold_top1, fold_ll = [], [], []
+    fold_f1, fold_ll = [], []
     for train_idx, val_idx in trip_grouped_splits(groups, n_splits):
         X_tr, X_va = X[train_idx], X[val_idx]
         y_tr, y_va = y[train_idx], y[val_idx]
@@ -151,14 +150,10 @@ def run_optuna_study(
     if needs_scaler:
         scaler = StandardScaler()
         X_scaled = scaler.fit_transform(X)
-        t0 = time.time()
         tuned_clf.fit(X_scaled, y)
-        tuned_train_time = time.time() - t0
     else:
         scaler = None
-        t0 = time.time()
         tuned_clf.fit(X, y)
-        tuned_train_time = time.time() - t0
 
     tuned_path = os.path.join(output_dir, "best_tuned_model.joblib")
     joblib.dump(

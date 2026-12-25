@@ -186,7 +186,7 @@ def build_trip_map(
     # Floating legend (fixed position, always visible regardless of toggled layers)
     legend = LEGEND_HTML
     if route_arcs is None:
-        legend = "\n".join(l for l in LEGEND_HTML.splitlines() if "Ground-Truth Reference Route" not in l)
+        legend = "\n".join(ln for ln in LEGEND_HTML.splitlines() if "Ground-Truth Reference Route" not in ln)
     m.get_root().html.add_child(folium.Element(legend))
 
     return m

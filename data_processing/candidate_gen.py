@@ -48,8 +48,8 @@ def process_trip_candidates(
     track = pd.read_csv(track_p, sep=r"\s+", header=None, names=["lon", "lat", "time"])
     nodes = pd.read_csv(nodes_p, sep=r"\s+", header=None, names=["lon", "lat"])
     arcs = pd.read_csv(arcs_p, sep=r"\s+", header=None, names=["u", "v"])
-    
-    route_arcs = []
+
+    route_arcs: set[int] = set()
     if os.path.exists(route_p):
         route = pd.read_csv(route_p, sep=r"\s+", header=None, names=["arc_id"])
         route_arcs = set(route["arc_id"].values)
@@ -90,13 +90,15 @@ def process_trip_candidates(
     gps_headings = np.arctan2(vy, vx)
 
     rows = []
+    # A road network with fewer arcs than K would make cKDTree return out-of-range indices; cap K.
+    k_eff = min(k_candidates, len(arcs))
     # Query spatial tree
     for i in range(N_pts):
         px, py = pt_x[i], pt_y[i]
         t_sec = track["time"].iloc[i]
-        
+
         # Query k nearest arcs
-        dists, cand_arc_ids = tree.query([px, py], k=k_candidates)
+        dists, cand_arc_ids = tree.query([px, py], k=k_eff)
         if np.isscalar(cand_arc_ids):
             cand_arc_ids = [cand_arc_ids]
 
@@ -163,7 +165,7 @@ def build_dataset(
     os.makedirs(os.path.dirname(output_csv), exist_ok=True)
     trip_dirs = sorted([d for d in os.listdir(data_dir) if os.path.isdir(os.path.join(data_dir, d))])
     selected_trips = trip_dirs[:max_trips]
-    
+
     print(f"Building candidate feature dataset for {len(selected_trips)} trips from {data_dir}...")
     dfs = []
     for idx, t in enumerate(selected_trips):

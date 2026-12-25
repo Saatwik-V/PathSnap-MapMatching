@@ -128,17 +128,17 @@ def load_trip_data(trip_id: str, data_root: str | None = None) -> dict[str, Any]
         if not os.path.exists(path):
             raise FileNotFoundError(f"{label} file missing for trip {trip_id}")
 
-    track_df = pd.read_csv(track_file, sep=r"\s+", header=None, names=["lon", "lat", "timestamp"])
-    nodes_df = pd.read_csv(nodes_file, sep=r"\s+", header=None, names=["lon", "lat"])
+    try:
+        track_df = pd.read_csv(track_file, sep=r"\s+", header=None, names=["lon", "lat", "timestamp"])
+        nodes_df = pd.read_csv(nodes_file, sep=r"\s+", header=None, names=["lon", "lat"])
+        arcs_df = pd.read_csv(arcs_file, sep=r"\s+", header=None, names=["from_node", "to_node"])
+        route_arcs: list[int] = []
+        if os.path.exists(route_file):
+            route_arcs = pd.read_csv(route_file, header=None, names=["arc_id"])["arc_id"].tolist()
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, ValueError) as exc:
+        raise PipelineError(f"trip {trip_id} has empty or malformed data files") from exc
     nodes_df["node_id"] = np.arange(len(nodes_df))
-
-    arcs_df = pd.read_csv(arcs_file, sep=r"\s+", header=None, names=["from_node", "to_node"])
     arcs_df["arc_id"] = np.arange(len(arcs_df))
-
-    route_arcs: list[int] = []
-    if os.path.exists(route_file):
-        route_df = pd.read_csv(route_file, header=None, names=["arc_id"])
-        route_arcs = route_df["arc_id"].tolist()
 
     return {
         "trip_id": trip_id,

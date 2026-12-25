@@ -20,12 +20,10 @@ Outputs:
 
 import os
 import sys
-import glob
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
-import seaborn as sns
-import networkx as nx
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pathsnap_config as cfg
@@ -67,27 +65,26 @@ def classify_region(mean_lon, mean_lat):
 def run_eda():
     base_dir = find_dataset_dir()
     train_dir = os.path.join(base_dir, "train")
-    test_dir = os.path.join(base_dir, "student_test")
-    
+
     output_plot_dir = os.path.join("results", "plots")
     os.makedirs(output_plot_dir, exist_ok=True)
-    
+
     trip_ids = sorted([
         d for d in os.listdir(train_dir)
         if os.path.isdir(os.path.join(train_dir, d))
     ])
-    
-    print(f"============================================================")
-    print(f" PathSnap Exploratory Data Analysis (EDA) Pipeline")
+
+    print("============================================================")
+    print(" PathSnap Exploratory Data Analysis (EDA) Pipeline")
     print(f" Dataset Location: {base_dir}")
     print(f" Total Training Trips Discovered: {len(trip_ids)}")
-    print(f"============================================================\n")
-    
+    print("============================================================\n")
+
     trip_stats = []
     all_delta_ts = []
     nan_records = 0
     zero_len_records = 0
-    
+
     print("Auditing 80 training trips...")
     for idx, tid in enumerate(trip_ids, 1):
         tdir = os.path.join(train_dir, tid)
@@ -95,46 +92,46 @@ def run_eda():
         nodes_path = os.path.join(tdir, f"{tid}.nodes")
         arcs_path = os.path.join(tdir, f"{tid}.arcs")
         route_path = os.path.join(tdir, f"{tid}.route")
-        
+
         # 1. Track file parsing
         if not os.path.exists(track_path) or os.path.getsize(track_path) == 0:
             zero_len_records += 1
             continue
-            
+
         track_data = np.loadtxt(track_path)
         if np.isnan(track_data).any():
             nan_records += 1
-            
+
         n_pts = len(track_data)
         lons = track_data[:, 0]
         lats = track_data[:, 1]
         times = track_data[:, 2]
-        
+
         d_times = np.diff(times)
         all_delta_ts.extend(d_times.tolist())
-        
+
         # 2. Nodes and Arcs parsing
         nodes_data = np.loadtxt(nodes_path)
         arcs_data = np.loadtxt(arcs_path, dtype=int)
         route_data = np.loadtxt(route_path, dtype=int)
         if route_data.ndim == 0:
             route_data = np.array([route_data.item()])
-            
+
         n_nodes = len(nodes_data)
         n_arcs = len(arcs_data)
         n_route = len(route_data)
-        
+
         mean_lon = float(np.mean(lons))
         mean_lat = float(np.mean(lats))
         region = classify_region(mean_lon, mean_lat)
-        
+
         dt_mean = float(np.mean(d_times)) if len(d_times) > 0 else 0.0
         dt_max = float(np.max(d_times)) if len(d_times) > 0 else 0.0
         dt_min = float(np.min(d_times)) if len(d_times) > 0 else 0.0
         pct_1s = float(np.mean(np.isclose(d_times, 1.0, atol=0.05))) if len(d_times) > 0 else 0.0
         gaps_gt_5s = int(np.sum(d_times > 5.0))
         gaps_gt_30s = int(np.sum(d_times > 30.0))
-        
+
         trip_stats.append({
             "trip_id": tid,
             "n_pts": n_pts,
@@ -157,13 +154,13 @@ def run_eda():
             "mean_lat": mean_lat,
             "region": region
         })
-        
+
         if idx % 20 == 0 or idx == len(trip_ids):
             print(f"  Processed {idx:2d}/{len(trip_ids)} trips... (Latest: Trip {tid}, region: {region}, pts: {n_pts})")
 
     df_stats = pd.DataFrame(trip_stats)
     all_delta_ts = np.array(all_delta_ts)
-    
+
     print("\n------------------------------------------------------------")
     print(" SUMMARY STATISTICS & AUDIT RESULTS")
     print("------------------------------------------------------------")
@@ -181,16 +178,16 @@ def run_eda():
     print("\nRegional Distribution:")
     for reg, count in df_stats["region"].value_counts().items():
         print(f"  - {reg}: {count} trips ({count/len(df_stats):.1%})")
-        
+
     # ============================================================
     # FIGURE 1: Distribution of Sampling Intervals (sampling_intervals.png)
     # ============================================================
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.5), dpi=300)
-    
+
     # Left subplot: Core nominal distribution [0s to 5s]
     nominal_mask = all_delta_ts <= 5.0
     pct_nominal = np.mean(nominal_mask) * 100
-    
+
     ax1.hist(all_delta_ts[nominal_mask], bins=50, range=(0.5, 3.5), color='#1f77b4', edgecolor='black', alpha=0.85)
     ax1.axvline(1.0, color='#d62728', linestyle='--', linewidth=2, label=f'Nominal 1.0s (~{np.mean(np.isclose(all_delta_ts, 1.0, atol=0.05)):.1%})')
     ax1.set_title('Nominal GPS Sampling Interval ($\\Delta t \\in [0.5s, 3.5s]$)', fontsize=13, fontweight='bold', pad=10)
@@ -200,7 +197,7 @@ def run_eda():
     ax1.text(0.95, 0.85, f'{pct_nominal:.2f}% of all timesteps\nare within <= 5.0 seconds',
              transform=ax1.transAxes, ha='right', va='top',
              bbox=dict(boxstyle='round,pad=0.5', facecolor='#eef5fb', edgecolor='#1f77b4', alpha=0.9))
-    
+
     # Right subplot: Log-scaled distribution capturing long-tail dropouts
     ax2.hist(all_delta_ts, bins=60, color='#ff7f0e', edgecolor='black', alpha=0.85, log=True)
     ax2.axvline(1.0, color='#d62728', linestyle='--', linewidth=2, label='Nominal 1.0s')
@@ -220,12 +217,12 @@ def run_eda():
     plt.savefig(plot1_path, dpi=300)
     plt.close()
     print(f"\n[Artifact Generated] Mandatory Plot 1 saved to: {plot1_path}")
-    
+
     # ============================================================
     # FIGURE 2: Trajectory Lengths Histogram (trajectory_lengths.png)
     # ============================================================
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5.5), dpi=300)
-    
+
     # Trajectory points per trip
     ax1.hist(df_stats['n_pts'], bins=20, color='#2ca02c', edgecolor='black', alpha=0.85)
     mean_pts = df_stats['n_pts'].mean()
@@ -239,7 +236,7 @@ def run_eda():
     ax1.text(0.95, 0.85, f'Min: {df_stats["n_pts"].min()} pts\nMax: {df_stats["n_pts"].max()} pts\nTotal Trips: {len(df_stats)}',
              transform=ax1.transAxes, ha='right', va='top',
              bbox=dict(boxstyle='round,pad=0.5', facecolor='#eafaf1', edgecolor='#2ca02c', alpha=0.9))
-    
+
     # Ground-truth route sequence length distribution
     ax2.hist(df_stats['n_route'], bins=20, color='#9467bd', edgecolor='black', alpha=0.85)
     mean_route = df_stats['n_route'].mean()
@@ -281,13 +278,13 @@ def run_eda():
         f.write("## 1. Executive Summary of Audited Dataset\n\n")
         f.write(f"- **Total Training Trips:** {len(df_stats)} independent trips in `Student folder/train/`\n")
         f.write(f"- **Total GPS Timesteps:** {df_stats['n_pts'].sum():,} points\n")
-        f.write(f"- **Missing / Invalid Values:** Zero NaN coordinates, zero null values, zero empty files.\n")
-        f.write(f"- **File Formats Confirmed:**\n")
+        f.write("- **Missing / Invalid Values:** Zero NaN coordinates, zero null values, zero empty files.\n")
+        f.write("- **File Formats Confirmed:**\n")
         f.write("  - `.track`: whitespace-delimited (3 columns: `lon, lat, timestamp`). No headers.\n")
         f.write("  - `.nodes`: whitespace-delimited (2 columns: `lon, lat`). 0-indexed row index = Node ID.\n")
         f.write("  - `.arcs`: whitespace-delimited (2 columns: `from_node, to_node`). 0-indexed row index = Arc ID.\n")
         f.write("  - `.route`: 1 column sequence of integer Arc IDs representing chronological ground truth.\n\n")
-        
+
         f.write("## 2. Temporal Characteristics & GPS Dropout Quirks\n\n")
         f.write(f"- **Nominal Sampling Rate:** ~1.000 Hz ({np.mean(np.isclose(all_delta_ts, 1.0, atol=0.05)):.2%} of intervals exactly equal 1.0s).\n")
         f.write(f"- **Mean $\\Delta t$:** {all_delta_ts.mean():.3f} seconds; **Median $\\Delta t$:** {np.median(all_delta_ts):.3f} seconds.\n")
@@ -295,17 +292,17 @@ def run_eda():
         f.write(f"- **Gaps Exceeding 5.0 Seconds:** {np.sum(all_delta_ts > 5.0):,} occurrences ({np.sum(all_delta_ts > 5.0)/len(all_delta_ts):.3%}).\n")
         f.write(f"- **Severe Dropouts (> 30.0s):** {np.sum(all_delta_ts > 30.0):,} occurrences across {(df_stats['gaps_gt_30s'] > 0).sum()} trips.\n")
         f.write("  - *Technical Implication:* During GPS dropouts (e.g. urban canyons, tunnels, hardware pauses), vehicle velocity cannot be assumed constant. Transition probabilities in the HMM must expand their spatial search radius dynamically as $\\Delta t$ increases.\n\n")
-        
+
         f.write("## 3. Geographic Multi-Region Characteristics\n\n")
         f.write("The dataset is not confined to a single city; trips originate from distinct global territories:\n")
         for reg, count in df_stats["region"].value_counts().items():
             f.write(f"- **{reg}:** {count} trips ({count/len(df_stats):.1%})\n")
         f.write("\n*Design Decision:* A hardcoded UTM zone or national projection is invalid. All geometric calculations strictly use **dynamic local equirectangular metric projections** centered at each trip's local centroid $(\\phi_0, \\lambda_0)$, where 1 degree latitude $\\equiv 111,320$ m and 1 degree longitude $\\equiv 111,320 \\times \\cos(\\phi_0)$ m.\n\n")
-        
+
         f.write("## 4. Road Network Graph Topology\n\n")
         f.write(f"- Average nodes per trip road graph: {df_stats['n_nodes'].mean():.0f} nodes (Max: {df_stats['n_nodes'].max():,})\n")
         f.write(f"- Average arcs per trip road graph: {df_stats['n_arcs'].mean():.0f} arcs (Max: {df_stats['n_arcs'].max():,})\n")
-        f.write(f"- Ground-truth route connectivity: Verified at 100% continuous graph walks across consecutive route arcs.\n")
+        f.write("- Ground-truth route connectivity: Verified at 100% continuous graph walks across consecutive route arcs.\n")
         f.write(f"- Average points per route arc: {df_stats['n_pts'].sum() / df_stats['n_route'].sum():.2f} GPS points/arc.\n\n")
 
         f.write("## 5. Candidate Generation & Feature Formulation Assumptions\n\n")
@@ -313,7 +310,7 @@ def run_eda():
         f.write("2. **Ground-Truth Sequence Mapping:** Ground-truth routes provide an ordered list of arcs without explicit per-point timestamps. We map each GPS observation $P_t$ to the ground truth route using a normalized temporal window along the route sequence, selecting the segment with minimal perpendicular distance within the window.\n")
         f.write("3. **Top-K Candidates:** We retain $K=10$ nearest candidate road segments per GPS point. A candidate is assigned binary label `y = 1` if its `arc_id` matches the aligned ground-truth route arc, and `y = 0` otherwise.\n")
         f.write("4. **Zero Data Leakage:** Candidate generation and feature extraction operate purely trip-by-trip without any cross-trip aggregation or global normalization.\n")
-        
+
     print(f"[Artifact Generated] Quality & EDA report notes written to: {notes_path}")
     print("\nEDA Execution Completed Successfully.")
 

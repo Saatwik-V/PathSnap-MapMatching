@@ -54,7 +54,7 @@ def load_trip_graph(trip_id: str, base_dir: str):
         G.add_edge(int(u), int(v), weight=float(length), arc_id=int(arc_id))
 
     arc_endpoints = {int(aid): (int(u), int(v)) for aid, (u, v) in enumerate(zip(u_idx, v_idx))}
-    arc_lengths = {int(aid): float(l) for aid, l in enumerate(lengths)}
+    arc_lengths = {int(aid): float(length) for aid, length in enumerate(lengths)}
     return G, arc_endpoints, arc_lengths, nodes, arcs
 
 
@@ -78,7 +78,7 @@ class GraphDistanceIndex:
     def __init__(self, G: nx.DiGraph, cutoff: float = GRAPH_SEARCH_CUTOFF_M):
         self.G = G
         self.cutoff = cutoff
-        self._cache = {}
+        self._cache: dict[int, tuple[dict, dict]] = {}
 
     def _maps_from(self, source_node: int):
         if source_node not in self._cache:
@@ -295,8 +295,8 @@ def decode_viterbi(ctx: dict, sigma: float = cfg.HMM_SIGMA_M, beta: float = cfg.
         return max(np.exp(-abs(d_graph - d_gc) / beta), MIN_PROB)
 
     # ---- Viterbi recurrence in log-space ----
-    V = [dict() for _ in range(T)]
-    backptr = [dict() for _ in range(T)]
+    V: list[dict[int, float]] = [{} for _ in range(T)]
+    backptr: list[dict[int, int | None]] = [{} for _ in range(T)]
 
     for arc_id, prob, perp_dist in candidates_per_t[0]:
         V[0][arc_id] = np.log(emission(prob, perp_dist))
@@ -316,12 +316,13 @@ def decode_viterbi(ctx: dict, sigma: float = cfg.HMM_SIGMA_M, beta: float = cfg.
             backptr[t][arc_j] = best_prev
 
     # ---- Backtrack ----
-    last_arc = max(V[T - 1], key=V[T - 1].get)
+    last_arc = max(V[T - 1], key=lambda a: V[T - 1][a])
     best_log_prob = float(V[T - 1][last_arc])  # log of the joint probability of the best path
     hmm_seq = [last_arc]
     for t in range(T - 1, 0, -1):
-        last_arc = backptr[t][hmm_seq[-1]]
-        hmm_seq.append(last_arc)
+        prev_arc = backptr[t][hmm_seq[-1]]
+        assert prev_arc is not None  # every t>0 state has a predecessor (the first state is never a backpointer target)
+        hmm_seq.append(prev_arc)
     hmm_seq.reverse()
 
     # ---- Deterministic connectivity repair (see repair_route_gaps docstring) ----

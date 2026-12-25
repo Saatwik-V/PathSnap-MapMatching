@@ -19,8 +19,10 @@ SIGMAS = [5.0, 10.0, 15.0, 25.0]
 BETAS = [25.0, 50.0, 100.0, 200.0, 400.0]
 
 
-def sweep(base_dir=None, model_path=cfg.TUNED_MODEL_PATH,
-          output=os.path.join(cfg.RESULTS_DIR, "hmm_param_sweep.csv"), sigmas=None, betas=None):
+DEFAULT_SWEEP_CSV = os.path.join(cfg.RESULTS_DIR, "hmm_param_sweep.csv")
+
+
+def sweep(base_dir=None, model_path=cfg.TUNED_MODEL_PATH, output=DEFAULT_SWEEP_CSV, sigmas=None, betas=None):
     """Grid-searches (sigma, beta); returns the sorted results table (best first).
 
     ``sigmas`` / ``betas`` default to the module grids; they can be overridden (e.g. for tests).

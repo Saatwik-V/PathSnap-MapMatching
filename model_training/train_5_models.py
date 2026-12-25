@@ -6,18 +6,17 @@ Mandatory Hackathon Deliverable | Strict GroupKFold Leakage Prevention
 import os
 import sys
 import time
+
 import joblib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
-import seaborn as sns
-
-from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.neighbors import KNeighborsClassifier
-from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
-from sklearn.neural_network import MLPClassifier
 from sklearn.metrics import f1_score, log_loss
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neural_network import MLPClassifier
+from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pathsnap_config as cfg
@@ -111,7 +110,7 @@ def run_5_model_study(
         train_times = []
         inf_times = []
 
-        for fold, (train_idx, val_idx) in enumerate(trip_grouped_splits(groups, n_splits)):
+        for train_idx, val_idx in trip_grouped_splits(groups, n_splits):
             X_tr, y_tr = X[train_idx], y[train_idx]
             X_va, y_val = X[val_idx], y[val_idx]
             val_df = df.iloc[val_idx].copy()
@@ -253,7 +252,7 @@ def run_5_model_study(
 
 def plot_comparisons(df: pd.DataFrame, plot_dir: str):
     palette = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd"]
-    
+
     # 1. Macro F1 Plot
     plt.figure(figsize=(9, 4.5))
     bars = plt.bar(df["Model"], df["CV Macro F1"], color=palette, edgecolor="black", alpha=0.85)

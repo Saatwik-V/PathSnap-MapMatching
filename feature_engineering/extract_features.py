@@ -18,6 +18,7 @@ Added here (kinematic / derived):
 
 import os
 import sys
+
 import numpy as np
 import pandas as pd
 
@@ -83,7 +84,7 @@ def extract_features_for_trip(trip_id: str, base_dir: str, k_candidates: int = c
 def build_dataset(
     data_dir: str,
     output_csv: str,
-    max_trips: int = None,
+    max_trips: int | None = None,
     k_candidates: int = cfg.K_CANDIDATES,
 ) -> pd.DataFrame:
     """Builds the 12-feature candidate dataset across all (or the first max_trips) trips in data_dir."""

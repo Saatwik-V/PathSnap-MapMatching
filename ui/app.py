@@ -4,11 +4,12 @@ Author: Uttam
 """
 
 import os
+import sys
+
+import pandas as pd
 import requests
 import streamlit as st
-import pandas as pd
 import streamlit.components.v1 as components
-import sys
 
 # Ensure local imports work
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -169,7 +170,7 @@ if evaluate_button:
 
                 # Map Visualization
                 st.subheader(f"Interactive Trajectory Map — Trip {selected_trip}")
-                
+
                 # Load local trip files for background map layers
                 # Same partition priority as the API: evaluator_test first, student_test fallback.
                 trip_dir = next(
@@ -178,7 +179,7 @@ if evaluate_button:
                      if os.path.isdir(d)),
                     os.path.join(cfg.partition_dir("student_test"), selected_trip),
                 )
-                
+
                 if os.path.exists(os.path.join(trip_dir, f"{selected_trip}.track")):
                     track_df = pd.read_csv(os.path.join(trip_dir, f"{selected_trip}.track"), sep=r"\s+", header=None, names=["lon", "lat", "timestamp"])
                     nodes_df = pd.read_csv(os.path.join(trip_dir, f"{selected_trip}.nodes"), sep=r"\s+", header=None, names=["lon", "lat"])
@@ -191,7 +192,7 @@ if evaluate_button:
                         pd.read_csv(route_file, sep=r"\s+", header=None, names=["arc_id"])["arc_id"].values.tolist()
                         if (not is_evaluator_trip and os.path.exists(route_file)) else None
                     )
-                    
+
                     folium_map = build_trip_map(
                         track_df=track_df,
                         nodes_df=nodes_df,
