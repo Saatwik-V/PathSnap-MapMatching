@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main, improve/resume-ready]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements-lock.txt
+            requirements-dev.txt
+
+      - name: Install pinned dependencies
+        run: pip install -r requirements-lock.txt -r requirements-dev.txt
+
+      - name: Secret scan (offline, grep-based)
+        run: ./scripts/check-no-secrets.sh
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Type check (mypy)
+        run: mypy
+
+      - name: Tests (pytest, with coverage)
+        run: >
+          pytest tests --cov=api --cov=data_processing --cov=feature_engineering --cov=hmm_viterbi
+          --cov=model_io --cov=model_training --cov=pathsnap_config --cov=scripts --cov-report=term-missing
+
+      - name: Dataset-free reproduction of the committed numbers
+        run: python scripts/reproduce_small.py
+
+      - name: Demo viewer can be rebuilt from the committed results
+        run: python scripts/build_demo_map.py --trip 00000007 --out build/demo.html
