@@ -1,0 +1,23 @@
+# Runs the PathSnap API. NOT executed by the author (no Docker daemon available); the file is validated by tests/test_docker_files.py.
+#   make toy-data                       # optional: a synthetic dataset in ./data/toy
+#   PATHSNAP_DATA_HOST=./data/toy docker compose up --build
+# For the real course data: PATHSNAP_DATA_HOST="./Student folder" (must contain train/, student_test/ and/or evaluator_test/).
+services:
+  api:
+    build: .
+    image: pathsnap-api:local
+    ports:
+      - "127.0.0.1:8000:8000"   # bound to localhost; change to "8000:8000" to serve the second laptop on the LAN
+    environment:
+      PATHSNAP_DATA_DIR: /data
+      PATHSNAP_CORS_ORIGINS: "${PATHSNAP_CORS_ORIGINS:-*}"
+    volumes:
+      - "${PATHSNAP_DATA_HOST:-./data/toy}:/data:ro"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
