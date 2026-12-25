@@ -1,0 +1,37 @@
+# Tool configuration only (PathSnap is run as scripts, it is not packaged for PyPI).
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: tests that train a model or run the full pipeline (still run in CI, deselect with -m 'not slow')",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+extend-exclude = ["report/_build", "Student folder", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "E501",  # long lines: tables and f-strings in the report scripts are intentionally wide
+    "E701", "E702",  # one-line `if x: y` / `a; b` used in the plotting scripts
+    "E402",  # scripts do sys.path.insert(...) before importing project modules, on purpose
+    "B905",  # zip() strictness is not needed for the equal-length arrays used here
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pathsnap_config", "pathsnap_toy", "api", "data_processing", "feature_engineering",
+                     "hmm_viterbi", "model_training", "model_evaluation", "hyperparameter_optimisation",
+                     "visualisations", "deployment", "scripts", "ui"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = false
+files = ["pathsnap_config.py", "pathsnap_toy.py", "api", "scripts"]
