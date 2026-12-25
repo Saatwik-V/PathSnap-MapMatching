@@ -15,7 +15,7 @@ Laptop 1 and a Streamlit + Folium evaluator interface on Laptop 2.
 |---|---|
 | **Technical report** | [`report/PathSnap_Technical_Report.pdf`](../report/PathSnap_Technical_Report.pdf) (source: [`report/TECHNICAL_REPORT.md`](../report/TECHNICAL_REPORT.md)) |
 | **Champion model** | Optuna-tuned HistGradientBoosting, 12 features, `results/best_tuned_model.joblib` |
-| **Held-out Top-1 / continuity** | student-test 88.9% / 99.0% &nbsp;·&nbsp; evaluator-test dry run 86.3% / 99.1% |
+| **Held-out Top-1 / continuity** | student-test 88.9% accuracy / 99.0% continuity &nbsp;·&nbsp; evaluator-test dry run 86.3% accuracy (not blind; its continuity used an older, looser rule and is not comparable) |
 | **Latency** | about 0.9 s per trip end to end |
 
 ---

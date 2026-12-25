@@ -34,7 +34,7 @@ Commit hashes are the ones on the branch at the time of writing; the final docs 
 * Model files, result CSVs, plots, the PDF report and the 17.5 MB `test_features.csv`: kept (G8). `results/hmm_vs_classifier.csv` is a stale single-row file, left in place.
 * `docs/saatwik.md`, `uttam.md`, `vikas_*.md`, the grill guides and the technical report text: not rewritten; one broken file link fixed.
 * Streamlit UI logic: only the dataset path now comes from the config. It still uses `st.components.v1.html`, which Streamlit marks deprecated.
-* No licence file was added (the choice is the owner's).
+* The project is released under the MIT licence (`LICENSE`).
 
 ## Verified behaviour changes a user can notice
 
@@ -53,3 +53,8 @@ Commit hashes are the ones on the branch at the time of writing; the final docs 
 * The commit message of `21e50d9` says "127 tests"; that was the count when it was written. The final count is in [results/test-run.txt](results/test-run.txt) and in the README.
 * Commits do not rewrite history; each one passes the tests that existed at that point (the docs-link and Docker-file tests were added in the final docs commit together with the files they check).
 * Final commits: `docs: ...` (docs 00-06, README, evidence files) and `test: repository hygiene ...`.
+
+## Licence and wording of the performance claims (later change)
+
+* `LICENSE` added (MIT). The dataset is not in the repository and keeps its own terms.
+* The evaluator dry run is now described as what it was: **86.3% accuracy, not blind**, with its 99.1% continuity left out of the headline numbers because it used an older, looser continuity rule that cannot be compared with the strict 99.0%. The old figure is still in the technical report and in the course-era grill guides, which I left as written; the README and `docs/GUIDE.md` are the current statement of the numbers.

@@ -5,14 +5,14 @@
 
 <p align="center">
 <br>
-<b>Team project</b> · UE24CS352A Machine Learning Hackathon, PES University &nbsp;·&nbsp; <b>My part:</b> ML architecture, model comparison and tuning, and the HMM and Viterbi decoder &nbsp;·&nbsp; <a href="report/PathSnap_Technical_Report.pdf">Technical report</a> &nbsp;·&nbsp; <a href="docs/GUIDE.md">Technical guide</a> &nbsp;·&nbsp; <a href="docs/README.md">Docs index</a>
+<b>UE24CS352A Machine Learning Hackathon, PES University</b> &nbsp;·&nbsp; <b>MIT licence</b> &nbsp;·&nbsp; <a href="report/PathSnap_Technical_Report.pdf">Technical report</a> &nbsp;·&nbsp; <a href="docs/GUIDE.md">Technical guide</a> &nbsp;·&nbsp; <a href="docs/README.md">Docs index</a>
 </p>
 
 ## Watch the walkthrough
 
-https://github.com/user-attachments/assets/fcf4fbb5-e90e-432f-b909-c3a4f0bc7c06
+[![PathSnap walkthrough: click to play](docs/assets/pathsnap-walkthrough-poster.jpg)](docs/assets/pathsnap-walkthrough.mp4)
 
-<sub>About 60 seconds: the problem, the approach, how it fits together, then the saved result plots from our evaluation. The 99.0% route continuity only shows the route is connected, not that it is right.</sub>
+<sub>About 70 seconds: the problem, the approach, how it fits together, then results from 10 held-out trips. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
 
 ## What it does
 
@@ -59,7 +59,7 @@ The main remaining error is direction. The two sides of a street are almost iden
 
 ## Kept honest
 
-- Training used 80 trips. The ten student-test trips above were held out from training but did guide the HMM settings, so they are a development result. A separate ten evaluator trips were kept for final evaluation only; a dry run on them scored 86.3% accuracy and 99.1% continuity. That continuity figure was computed through the API with an older, looser definition (consecutive arcs that share any node), so it is not directly comparable with the strict 99.0% above, and the evaluator data is not in the repository to re-measure it
+- Training used 80 trips. The ten student-test trips above were held out from training but did guide the HMM settings, so they are a development result. A separate ten evaluator trips were kept for final evaluation, but I looked at their scores and errors in a dry run, so they are not a blind test. That dry run gave 86.3% accuracy. Its continuity figure used an older, looser definition (consecutive arcs that share any node), so it is left out of the headline numbers: it cannot be compared with the strict 99.0% above, and the evaluator data is not in the repository to re-measure it
 - "Accuracy" counts a prediction as right when its road is anywhere on the true route. It does not check timing, so it is a lenient proxy ([audit](docs/06-methodology-audit.md))
 - All validation is grouped by trip, so no trip leaks between folds, and a guard in the code raises if that ever stops being true
 - Every prediction is computed when you ask for it, not looked up
@@ -128,6 +128,10 @@ Makefile, Dockerfile, docker-compose.yml, .github/workflows/ci.yml, pyproject.to
 | Vikas Jadar | Dataset audit, candidate generation, feature pipeline and EDA |
 | Vikas Aihole | FastAPI backend, two-laptop deployment and report coordination |
 
-The 2026-12 hardening pass (tests, CI, configuration, API validation, model checksums, demo viewer, documentation) was done with an AI coding assistant (Claude) and reviewed by the project owner; every change is listed in [docs/02-what-changed.md](docs/02-what-changed.md). The dataset is course material from UE24CS352A.
+The 2026-12 hardening pass (tests, CI, configuration, API validation, model checksums, demo viewer, documentation) is listed change by change in [docs/02-what-changed.md](docs/02-what-changed.md). The dataset is course material from UE24CS352A.
 
 </details>
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The course dataset is not part of this repository and keeps its own terms.
