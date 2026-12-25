@@ -44,6 +44,15 @@ def test_perpendicular_distance_and_projection_match_hand_calculation(hand_trip)
     assert a0.dist_to_end == pytest.approx(np.hypot(50, 10), abs=0.01)
 
 
+def test_point_beyond_the_end_of_a_road_is_measured_to_the_end_node_not_the_infinite_line(tmp_path):
+    # GPS point at (150, -30): past the east end of a0 (which stops at x=100) and south of a1's start (100, 0).
+    write_meter_trip(str(tmp_path), "00000001", NODES, ARCS, [(140, -30, 1), (150, -30, 2), (160, -30, 3)], route=[0, 1])
+    df = process_trip_candidates("00000001", str(tmp_path), k_candidates=10)
+    a0, a1 = row(df, 1, 0), row(df, 1, 1)
+    assert a0.proj_ratio == 1.0 and a0.perp_dist == pytest.approx(np.hypot(50, 30), abs=0.01)  # 58.31, not 30 (line distance)
+    assert a1.proj_ratio == 0.0 and a1.perp_dist == pytest.approx(np.hypot(50, 30), abs=0.01)
+
+
 def test_projection_is_clamped_to_the_segment_ends(hand_trip):
     df = process_trip_candidates("00000001", hand_trip, k_candidates=10)
     # GPS point 1 (50,10) against a1 (the northbound road at x=100): the foot of the perpendicular is
