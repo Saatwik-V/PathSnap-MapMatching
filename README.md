@@ -10,7 +10,7 @@
 
 ## Watch the walkthrough
 
-[![PathSnap walkthrough: click to play](docs/assets/pathsnap-walkthrough-poster.jpg)](docs/assets/pathsnap-walkthrough.mp4)
+https://github.com/user-attachments/assets/1fc78a58-8b8b-4133-8f46-215ef196fd47
 
 <sub>About 70 seconds: the problem, the approach, how it fits together, then results from 10 held-out trips. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
 
