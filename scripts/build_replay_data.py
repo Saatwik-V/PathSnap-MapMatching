@@ -261,6 +261,7 @@ def build_trip(trip_id: str, partition: str, html_path: Path, hv: dict | None, d
     trip["gps"] = gps_block
 
     if has_pred:
+        assert hv is not None and da is not None and n_points is not None
         trip["pred"] = {"arcs": flat_pairs(pred), "n_arcs": len(pred), "arc_class": arc_class}
         metrics = metrics_for(trip_id, hv, da, n_points)
         # Verify the route polyline against the saved continuity figures. This is what proves the red layer is the repaired route.
@@ -333,7 +334,7 @@ README_CLAIMS = {  # README.md "Results" table and the sentence under it
 }
 
 
-def build_summary(hv_rows: list[dict], da_rows: list[dict], ev_json: list[dict], trips_written: dict[str, str], checks: list) -> dict:
+def build_summary(hv_rows: list[dict], da_rows: list[dict], ev_json: list[dict], trips_written: dict[str, dict], checks: list) -> dict:
     da_student = [r for r in da_rows if r["partition"] == "student_test"]
     da_eval = [r for r in da_rows if r["partition"] == "evaluator_test"]
     if len(hv_rows) != 10 or len(da_student) != 10:
@@ -417,7 +418,7 @@ def build_summary(hv_rows: list[dict], da_rows: list[dict], ev_json: list[dict],
         if not ok:
             raise Discrepancy(f"evaluator dry run {name}: documented {c}, saved results give {g:.4f}")
 
-    def r(x: float, d: int = 4) -> float:
+    def rd(x: float, d: int = 4) -> float:
         return round(x, d)
 
     return {
@@ -427,24 +428,24 @@ def build_summary(hv_rows: list[dict], da_rows: list[dict], ev_json: list[dict],
             "n_points": pts,
             "note": "Held out from training but used to choose the HMM sigma and beta, so this is a development result, not a blind test.",
             "mean_of_trips_pct": {
-                "classifier_only_accuracy": r(clf),
-                "hmm_accuracy": r(hmm),
-                "hmm_plus_repair_accuracy": r(hmm),
-                "direction_agnostic_accuracy": r(agn),
-                "classifier_only_continuity": r(clf_c),
-                "hmm_continuity_before_repair": r(pre_c),
-                "hmm_continuity_after_repair": r(post_c),
+                "classifier_only_accuracy": rd(clf),
+                "hmm_accuracy": rd(hmm),
+                "hmm_plus_repair_accuracy": rd(hmm),
+                "direction_agnostic_accuracy": rd(agn),
+                "classifier_only_continuity": rd(clf_c),
+                "hmm_continuity_before_repair": rd(pre_c),
+                "hmm_continuity_after_repair": rd(post_c),
             },
             "pooled_over_points": {
                 "wrong_points": wrong,
                 "points": pts,
-                "pooled_hmm_accuracy_pct": r(100 * (1 - wrong / pts)),
+                "pooled_hmm_accuracy_pct": rd(100 * (1 - wrong / pts)),
             },
             "direction_errors": {
                 "wrong_points": wrong,
                 "wrong_on_reverse_direction_twin_approx": twin,
-                "pooled_share_of_wrong_points_on_twin": r(pooled_share),
-                "mean_of_per_trip_shares": r(mean_share),
+                "pooled_share_of_wrong_points_on_twin": rd(pooled_share),
+                "mean_of_per_trip_shares": rd(mean_share),
                 "trips_where_hmm_beat_classifier": sum(1 for h in hv_rows if float(h["hmm_pointwise_acc"]) > float(h["classifier_only_pointwise_acc"])),
             },
             "repair": {
@@ -455,12 +456,12 @@ def build_summary(hv_rows: list[dict], da_rows: list[dict], ev_json: list[dict],
         "evaluator_dry_run": {
             "n_trips": len(da_eval),
             "note": "Scores and error diagnostics for these trips were looked at in a dry run, so they are not a blind test. No geometry is available in the repository for them.",
-            "mean_hmm_accuracy_pct": r(ev_got[0]),
-            "min_hmm_accuracy_pct": r(ev_got[2]),
-            "max_hmm_accuracy_pct": r(ev_got[3]),
-            "mean_legacy_undirected_continuity_pct": r(ev_got[1]),
+            "mean_hmm_accuracy_pct": rd(ev_got[0]),
+            "min_hmm_accuracy_pct": rd(ev_got[2]),
+            "max_hmm_accuracy_pct": rd(ev_got[3]),
+            "mean_legacy_undirected_continuity_pct": rd(ev_got[1]),
             "legacy_continuity_note": "Measured with the older, looser shares-any-node rule; not comparable with the strict 99.0%.",
-            "mean_latency_ms": r(mean(ev_lat), 2),
+            "mean_latency_ms": rd(mean(ev_lat), 2),
         },
         "readme_claims_checked": README_CLAIMS,
         "trips": table,
@@ -497,7 +498,9 @@ def build_all() -> dict[str, str]:
             raise Discrepancy(f"no committed map for student-test trip {tid}")
         trips[tid] = build_trip(tid, "student_test", path, hv[tid], da[("student_test", tid)], tfeat.get(tid), checks)
     for path in sorted(MAPS.glob("eda_train_trip_*_map.html")):
-        tid = re.search(r"eda_train_trip_(\d+)_map", path.name).group(1)
+        found = re.search(r"eda_train_trip_(\d+)_map", path.name)
+        assert found is not None
+        tid = found.group(1)
         if tid in hv or ("student_test", tid) in da or ("evaluator_test", tid) in da:
             raise Discrepancy(f"trip {tid} appears both as a training map and in a test partition")
         trips[tid] = build_trip(tid, "training", path, None, None, None, checks)
