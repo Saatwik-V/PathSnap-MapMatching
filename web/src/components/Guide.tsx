@@ -76,39 +76,45 @@ export function Guide({ state, onNext, onBack, onSkip, onPause, onStep }: Props)
     if (state.open) card.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
   }, [state.open, state.at]);
 
+  // Keys are handled on the window while the tour is open (capture phase), so the card needs no handler of its own.
+  useEffect(() => {
+    if (!state.open) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onPause();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        onNext();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        onBack();
+      } else if (e.key === 'Tab') {
+        const items = Array.from(card.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
+        if (items.length === 0) return;
+        const first = items[0] as HTMLElement;
+        const lastEl = items[items.length - 1] as HTMLElement;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          lastEl.focus();
+        } else if (!e.shiftKey && document.activeElement === lastEl) {
+          e.preventDefault();
+          first.focus();
+        } else if (!card.current?.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', on, true);
+    return () => window.removeEventListener('keydown', on, true);
+  }, [state.open, onPause, onNext, onBack]);
+
   if (!state.open) return null;
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      onPause();
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      onNext();
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      onBack();
-    } else if (e.key === 'Tab') {
-      const items = Array.from(card.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? []);
-      if (items.length === 0) return;
-      const first = items[0] as HTMLElement;
-      const lastEl = items[items.length - 1] as HTMLElement;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        lastEl.focus();
-      } else if (!e.shiftKey && document.activeElement === lastEl) {
-        e.preventDefault();
-        first.focus();
-      } else if (!card.current?.contains(document.activeElement)) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  };
-
   return (
-    <div className="guide" onKeyDown={onKeyDown}>
+    <div className="guide">
       {box ? (
         <div className="guide-hole" style={{ left: box.left, top: box.top, width: box.width, height: box.height }} aria-hidden="true" />
       ) : (
