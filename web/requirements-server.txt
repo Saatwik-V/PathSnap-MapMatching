@@ -1,0 +1,3 @@
+# For running the API as its own server (local `uvicorn`, or the Render fallback). Vercel does not read this file.
+-r requirements.txt
+uvicorn==0.54.0

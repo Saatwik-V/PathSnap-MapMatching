@@ -1,0 +1,76 @@
+name: Web CI
+
+# Checks for the public replay demo (web/). No secrets, no deploy step: deployment is done from the Vercel dashboard.
+on:
+  pull_request:
+    paths:
+      - "web/**"
+      - "tests/test_web_api.py"
+      - "tests/test_replay_data.py"
+      - "scripts/build_replay_data.py"
+      - "render.yaml"
+      - ".github/workflows/web-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: Replay API (lint, tests, data up to date)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12" # Vercel's current default Python
+          cache: pip
+          cache-dependency-path: web/requirements*.txt
+
+      - name: Install the API and its test tools
+        run: pip install -r web/requirements-dev.txt
+
+      - name: Config files parse and keep the agreed CSP origins
+        run: |
+          python - <<'PY'
+          import json
+          cfg = json.load(open("web/vercel.json"))
+          csp = next(h["value"] for r in cfg["headers"] for h in r["headers"] if h["key"] == "Content-Security-Policy")
+          assert "https://*.tile.openstreetmap.org" in csp and "connect-src 'self'" in csp, csp
+          assert any(r["destination"] == "/api/index" for r in cfg["rewrites"])
+          print("vercel.json ok")
+          PY
+
+      - name: Lint (ruff)
+        run: ruff check web/api tests/test_web_api.py tests/test_replay_data.py
+
+      - name: Tests
+        run: pytest --noconftest tests/test_web_api.py tests/test_replay_data.py -q
+
+      - name: Replay data matches the committed results
+        run: python scripts/build_replay_data.py --check
+
+  frontend:
+    name: Frontend build (only once web/package.json exists)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is there a frontend yet?
+        id: detect
+        run: |
+          if [ -f web/package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; echo "No web/package.json, nothing to build."; fi
+
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.present == 'true'
+        with:
+          node-version: "22"
+
+      - name: Install and build
+        if: steps.detect.outputs.present == 'true'
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
