@@ -152,23 +152,30 @@ Which number is which (this is easy to get wrong):
 
 New in this revision. Everything here is **optional and additive**: `schema_version` stays 1, no existing field changes, and a client that
 ignores it keeps working. Produced by `scripts/build_story_data.py` (see `docs/11-story-data-feasibility.md` for how the data was obtained
-and why only some trips get everything). The data is a **replay of a re-run of the saved pipeline**, not live matching.
+and what was verified). The data is a **replay of a re-run of the saved pipeline**, not live matching.
 
 Where it appears
-* `index.json` trip entries gain optional `centre` and `truth_km` (all 11 trips) and `story` (the ten student-test trips only).
+* `index.json` trip entries gain optional `centre` and `truth_km` (all 11 trips) and `story` (the ten student-test trips only; all have `level: "full"`).
 * `GET /api/trips/{id}/story` returns `web/api/data/story/<id>.json` (404 for trips without one; same ETag, caching and 422 rules as `/api/trips/{id}`).
 * `summary.json` gains an optional top-level `story` block (stage means over the ten trips).
 
-### Two levels
+### Two levels (all ten student-test trips are now `"full"`)
 
 | `level` | Trips | What the story file holds |
 |---|---|---|
-| `"full"` | `00000007`, `00000052` | all four stages with a route and per-fix flags, plus the inspector **with candidate road geometry** |
-| `"points"` | the other eight student-test trips | stages `nearest` and `classifier` with per-fix flags and scoreboard, plus the inspector **without road geometry**. No `hmm` and no `repair` stage, no stage routes |
+| `"full"` | **all ten** student-test trips (`00000000`, `00000007`, `00000009`, `00000040`, `00000052`, `00000056`, `00000065`, `00000076`, `00000077`, `00000091`) | all four stages with a route and per-fix flags, plus the inspector **with candidate road geometry** |
+| `"points"` | none at the moment (kept in the schema) | stages `nearest` and `classifier` with per-fix flags and scoreboard, plus the inspector **without road geometry**. No `hmm` and no `repair` stage, no stage routes |
 
-Why: the HMM stage needs the whole road graph. The graph is only complete in the saved maps for two trips. For those two the re-run
-reproduces the saved numbers **exactly**; for the other eight it does not, so nothing HMM-derived is published for them (they still have
-the existing `pred` route and `metrics`, from the trip file). A UI must branch on `level` and on which `stages` keys exist.
+Why: the HMM stage needs the whole road graph, and the first release only had it for two trips (rebuilt from the saved maps). The owner's raw course
+files for all ten trips were then used to re-run the project's own pipeline, unchanged, and a trip is `"full"` only if that re-run equals every
+saved number (accuracy, continuity before and after repair, gaps, wrong points, reverse-twin share, wrong runs) and the saved route arc for arc.
+All ten do. A trip that did not reproduce would stay `"points"`; a UI must still branch on `level` and on which `stages` keys exist.
+
+Additive changes since the first release (nothing was renamed or removed; `schema_version` stays 1)
+* every stage gains `n_wrong_runs` and `longest_wrong_run` (runs of consecutive wrong observations over ALL observations);
+* the `repair` stage gains `n_gaps_repaired` and `n_gaps_unrepairable` (the connectivity-repair counts);
+* `source` (level `"full"`): `{ raw_files_sha256: {track, nodes, arcs, route}, n_nodes, n_arcs, candidates }`, the sha256 of the four raw course files the
+  re-run used (the files themselves are not published) and the size of the trip's road network. Informational; do not render it.
 
 ### `index.json` additions
 
@@ -196,6 +203,7 @@ interface StoryDoc {
   stage_order: Stage[];                // the stages present, in pipeline order
   codes: { ok: 0; wrong: 1; wrong_reverse_twin: 2 };
   scoring: string;                     // the definition of right/wrong, in words
+  source?: { raw_files_sha256: { track: string; nodes: string; arcs: string; route: string }; n_nodes: number; n_arcs: number; candidates: string };  // level "full" only, informational
   nodes?: { lat: number[]; lon: number[] };   // level "full" only: node table for every arc list in THIS file (not the trip file's table)
   stages: Partial<Record<Stage, StageData>>;
   inspector: Inspector;
@@ -208,6 +216,10 @@ interface StageData {
   accuracy: number;                    // fraction 0..1, == n_correct / n_total
   n_wrong: number;                     // == n_total - n_correct
   n_wrong_reverse_twin: number;        // of the wrong ones, how many sit on the opposite-direction twin of a route arc
+  n_wrong_runs: number;                // runs of consecutive wrong observations, over ALL observations (the project's definition)
+  longest_wrong_run: number;           // length of the longest such run
+  n_gaps_repaired?: number;            // stage "repair" only: gaps the connectivity repair bridged (== hmm_vs_classifier_studenttest.csv)
+  n_gaps_unrepairable?: number;        // stage "repair" only: gaps beyond the 400 m search radius, left as they are
   continuity_pct?: number;             // percent; level "full" only. For nearest, classifier and hmm it is the project's per-observation figure (a repeated arc counts as a connected step), so it is NOT recomputable from the de-duplicated `route`; for repair it equals the saved route continuity and is recomputable
   code: (0 | 1 | 2)[];                 // per shown fix: 0 ok, 1 wrong, 2 wrong but on the reverse twin of a route arc
   running_correct: number[];           // per shown fix i: correct observations among observations 0..gps.idx[i] inclusive, counted over ALL observations
