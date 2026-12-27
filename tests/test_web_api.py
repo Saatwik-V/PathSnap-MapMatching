@@ -205,10 +205,72 @@ def test_store_rejects_missing_or_malformed_models(data_copy):
         web_index.ReplayStore(data_copy)
 
 
+# ---- story data (optional, additive) -------------------------------------------------------------------------------
+
+
+STORY_IDS = [t["id"] for t in TRIPS if "story" in t]
+
+
+def test_story_exists_for_the_ten_student_test_trips_only():
+    assert STORY_IDS == [t["id"] for t in TRIPS if t["partition"] == "student_test"] and len(STORY_IDS) == 10
+
+
+@pytest.mark.parametrize("tid", STORY_IDS)
+def test_story_is_served_as_stored(tid):
+    entry = next(t for t in TRIPS if t["id"] == tid)
+    r = client.get(f"/api/trips/{tid}/story")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/json"
+    assert r.headers["cache-control"] == CACHE and r.headers["etag"]
+    assert r.content == (DATA / entry["story"]["file"]).read_bytes()
+    assert len(r.content) == entry["story"]["bytes"] < 400_000
+    assert r.json()["id"] == tid and r.json()["level"] == entry["story"]["level"]
+
+
+def test_story_head_works_and_matches_get():
+    h = client.head("/api/trips/00000052/story")
+    assert h.status_code == 200 and h.headers["etag"] == client.get("/api/trips/00000052/story").headers["etag"]
+
+
+def test_old_trip_endpoint_is_unchanged_by_the_story_route():
+    r = client.get("/api/trips/00000052")
+    assert r.status_code == 200 and r.content == (DATA / "trips" / "00000052.json").read_bytes()
+
+
+def test_story_404_for_training_unknown_and_evaluator_trips():
+    training = _first("training")["id"]
+    r = client.get(f"/api/trips/{training}/story")
+    assert r.status_code == 404 and "no story data" in r.json()["detail"]
+    assert client.get("/api/trips/00000001/story").status_code == 404
+    summary = json.loads((DATA / "summary.json").read_text(encoding="utf-8"))
+    evaluator = next(t["id"] for t in summary["trips"] if t["partition"] == "evaluator")
+    r = client.get(f"/api/trips/{evaluator}/story")
+    assert r.status_code == 404 and "metrics only" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("bad", ["abc", "1234567", "123456789", "0000000a", "..", "%2e%2e", "00000007%00", "00000007%0A", "00000007.json"])
+def test_story_malformed_id_is_422_without_echo(bad):
+    r = client.get(f"/api/trips/{bad}/story")
+    assert r.status_code in (404, 422), r.text  # the newline form is rejected by the matcher on some interpreters
+    if r.status_code == 422:
+        assert r.json()["detail"] == "Invalid request parameters." and bad not in r.text
+    assert "schema_version" not in r.text
+
+
+def test_story_is_not_served_with_other_suffixes():
+    assert client.get("/api/trips/00000052/story/").status_code in (404, 422)
+    assert client.get("/api/trips/00000052/stories").status_code in (404, 422)
+    assert client.post("/api/trips/00000052/story").status_code == 405
+
+
+def test_story_bytes_are_part_of_the_data_version():
+    assert web_index.store.data_version == client.get("/api/health").json()["data_version"]
+
+
 # ---- ETag / 304 ----------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("url", ["/api/trips", "/api/summary", "/api/models", "/api/trips/00000052"])
+@pytest.mark.parametrize("url", ["/api/trips", "/api/summary", "/api/models", "/api/trips/00000052", "/api/trips/00000052/story"])
 def test_etag_and_conditional_get(url):
     first = client.get(url)
     etag = first.headers["etag"]
@@ -243,7 +305,7 @@ def test_predict_is_501_replay_only(method, url):
 
 def test_predict_is_not_in_openapi_schema():
     schema = client.get("/api/openapi.json").json()
-    assert sorted(schema["paths"]) == ["/api/health", "/api/models", "/api/summary", "/api/trips", "/api/trips/{trip_id}"]
+    assert sorted(schema["paths"]) == ["/api/health", "/api/models", "/api/summary", "/api/trips", "/api/trips/{trip_id}", "/api/trips/{trip_id}/story"]
 
 
 def test_no_write_endpoints():
@@ -340,6 +402,37 @@ def test_store_rejects_modified_trip_file(data_copy):
     path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
     with pytest.raises(web_index.DataError, match="bytes"):
         web_index.ReplayStore(data_copy)
+
+
+def test_store_rejects_missing_story_file(data_copy):
+    (data_copy / "story" / "00000052.json").unlink()
+    with pytest.raises(web_index.DataError, match="00000052"):
+        web_index.ReplayStore(data_copy)
+
+
+def test_store_rejects_stray_story_file(data_copy):
+    shutil.copy(data_copy / "story" / "00000052.json", data_copy / "story" / "00000099.json")
+    with pytest.raises(web_index.DataError, match="story/"):
+        web_index.ReplayStore(data_copy)
+
+
+def test_store_rejects_modified_story_file(data_copy):
+    path = data_copy / "story" / "00000052.json"
+    path.write_text(path.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    with pytest.raises(web_index.DataError, match="story 00000052"):
+        web_index.ReplayStore(data_copy)
+
+
+def test_store_without_any_story_data_still_loads(data_copy):
+    """The story fields are optional: a data folder in the old layout keeps working."""
+    index = json.loads((data_copy / "index.json").read_text(encoding="utf-8"))
+    for t in index["trips"]:
+        t.pop("story", None)
+    (data_copy / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    for p in (data_copy / "story").glob("*.json"):
+        p.unlink()
+    store = web_index.ReplayStore(data_copy)
+    assert store.stories == {} and len(store.trips) == len(TRIPS)
 
 
 def test_store_rejects_unparseable_json(data_copy):

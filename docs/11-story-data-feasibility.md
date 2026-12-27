@@ -43,7 +43,7 @@ consecutive GPS points, which the project took from the raw track, is recovered 
 | `00000052` | complete | 0.9732824 = saved | 96.9697 = saved | 88.8889 = saved | 26 / 3 = saved |
 | `00000007` | complete | 0.9387001 = saved | 99.1597 = saved | 98.4479 = saved | 19 / 2 = saved |
 
-Both equal the saved values to every printed digit.
+Both equal the saved values to every printed digit. The wrong-point count, the reverse-twin share (0.7349 and 0.1429), the number of wrong runs (48 and 3) and the longest wrong run (10 and 3) also equal `results/direction_error_analysis.csv`, the classifier-alone continuity equals the saved 82.3356% and 83.1418%, and the decoded repaired route equals the red route of the saved map arc for arc (239 and 100 arcs). `scripts/build_story_data.py` checks all of this on every build and writes nothing if one check fails.
 
 **4. The other 8 trips (not exact, therefore not published).** The map holds a random sample of the network, so 20% to 60% of candidate arcs
 have no geometry and shortest paths can run through missing arcs. Examples of the same re-run: trip `00000065` accuracy 0.8581 vs saved
@@ -64,4 +64,21 @@ published only for those. The build re-checks every figure against the saved CSV
 * Raw GPS beyond the shown subsample, except that the stage scoreboards count **all** observations (the flags come from `test_features.csv`, which has every observation).
 * A place name for any trip: nothing in the data names one.
 
-Build and checks: `python scripts/build_story_data.py` and `python scripts/build_story_data.py --check`.
+## What was built from it
+
+| Output | Content |
+|---|---|
+| `web/api/data/story/<id>.json` (10 files, 25 to 72 KB each, 368 KB in all; 17 KB gzipped for the largest) | stages `nearest`, `classifier` for all ten trips and `hmm`, `repair` for the two exactly reproduced trips; per-fix right/wrong/twin codes; a running correct count over all observations for a live scoreboard; stage routes and the arc chosen at every fix (two trips); the decision inspector |
+| `index.json` | `centre`, `truth_km` for every trip; a `story` block for the ten student-test trips |
+| `summary.json` | a `story` block with stage means and the build's verification log |
+| `GET /api/trips/{id}/story` | serves the story file (same ETag, caching and 422/404 rules as the trip endpoint) |
+
+Stage numbers (mean of the ten trips unless stated): nearest road 51.8%, classifier alone 86.3% (exact). On the two full trips: nearest 51.2%, classifier 91.3%, + HMM 95.6% (exact against the saved values). The nearest-road baseline is the project's `candidate_rank` 0, the arc whose midpoint is closest; the two directions of a street share the midpoint, so it is close to a coin flip between them. That is a new derived figure, computed from the saved table, not a number the project reported.
+
+**Reverse-twin rule for the classifier and nearest stages.** The project's rule needs arc geometry (the reverse of a route arc). Where geometry is missing it is replaced by a signature on the saved features: the candidate is not on the route, and another candidate at the same fix has the same `arc_length` and `perp_dist`, swapped `dist_to_start` and `dist_to_end`, and is on the route. On the two trips where both rules can be computed they agree on every one of the 161 wrong classifier picks (0 disagreements).
+
+**Candidate coverage.** All 10 candidates of every fix are in the inspector. Road geometry for them exists only for the two full trips (100% of 474 and 391 candidate arcs). Transition scores are not included.
+
+**Place names.** Not given: nothing in the data names a place, and no source here can check a name offline. The trips span many countries (centres from 43 N to 62 N and from 93 W to 77 E), so any label would need an external check.
+
+Build and checks: `python scripts/build_story_data.py` (about 6 s, writes `story/`), then `python scripts/build_replay_data.py` (index, summary, manifest); `--check` on both fails when files are stale (`make story-data`). Tests: `tests/test_story_data.py`, `tests/test_web_api.py`.

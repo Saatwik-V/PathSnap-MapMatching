@@ -632,8 +632,52 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build_all() -> dict[str, str]:
+def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(h))
+
+
+def truth_km(trip: dict) -> float:
+    """Length of the reference route in km (great-circle length of its arcs)."""
+    lat, lon, arcs = trip["nodes"]["lat"], trip["nodes"]["lon"], trip["truth"]["arcs"]
+    return sum(haversine_km((lat[u], lon[u]), (lat[v], lon[v])) for u, v in zip(arcs[0::2], arcs[1::2], strict=True))
+
+
+def read_story_files(story_dir: Path) -> dict[str, tuple[dict, str]]:
+    """Story files written by scripts/build_story_data.py (optional: absent means the story fields are simply not added)."""
+    found: dict[str, tuple[dict, str]] = {}
+    if story_dir.is_dir():
+        for p in sorted(story_dir.glob("*.json")):
+            text = p.read_text(encoding="utf-8")
+            found[p.stem] = (json.loads(text), text)
+    return found
+
+
+def story_summary(story: dict[str, tuple[dict, str]], checks: list) -> dict:
+    docs = {tid: d for tid, (d, _) in story.items()}
+    full = sorted(t for t, d in docs.items() if d["level"] == "full")
+    points = sorted(t for t, d in docs.items() if d["level"] == "points")
+
+    def mean_pct(tids: list[str], stage: str) -> float:
+        return round(100 * sum(docs[t]["stages"][stage]["accuracy"] for t in tids) / len(tids), 4)
+
+    block: dict = {
+        "levels": {"full": full, "points": points},
+        "mean_of_trips_pct": {"nearest_road_accuracy": mean_pct(sorted(docs), "nearest"), "classifier_accuracy": mean_pct(sorted(docs), "classifier")},
+        "full_trips_mean_of_trips_pct": {s: mean_pct(full, s) for s in ("nearest", "classifier", "hmm")},
+        "note": "Re-run of the saved pipeline (docs/11-story-data-feasibility.md). The classifier stage reproduces the saved per-trip numbers for all "
+        "ten trips; the HMM and repair stages reproduce them exactly for the two trips in levels.full and are not published for the others.",
+    }
+    for tid in sorted(docs):
+        for c in docs[tid]["verification"]:
+            checks.append({"check": f"story {tid}: {c['check']}", "ok": bool(c["ok"])})
+    return block
+
+
+def build_all(story_dir: Path | None = None) -> dict[str, str]:
     """Returns {relative output path: file text} for every generated file."""
+    story = read_story_files(story_dir if story_dir is not None else OUT / "story")
     hv_rows = read_csv("hmm_vs_classifier_studenttest.csv")
     da_rows = read_csv("direction_error_analysis.csv")
     ev_json = json.loads((RESULTS / "evaluator_predemo_run.json").read_text(encoding="utf-8"))
@@ -685,10 +729,30 @@ def build_all() -> dict[str, str]:
                 classifier_only_accuracy=m["classifier_only_accuracy"],
                 hmm_continuity_pct_after_repair=m["hmm_continuity_pct_after_repair"],
             )
+        lat0, lon0, lat1, lon1 = trip["bbox"]
+        item["centre"] = [round((lat0 + lat1) / 2, 4), round((lon0 + lon1) / 2, 4)]
+        item["truth_km"] = round(truth_km(trip), 2)
+        if tid in story:
+            doc, doc_text = story[tid]
+            if not trip["has_prediction"] or doc["id"] != tid or doc["n_total"] != trip["gps"]["n_total"] or doc["n_shown"] != trip["gps"]["n_shown"]:
+                raise Discrepancy(f"story/{tid}.json does not match trips/{tid}.json (trip id, n_total or n_shown)")
+            item["story"] = {
+                "level": doc["level"],
+                "file": f"story/{tid}.json",
+                "bytes": len(doc_text.encode()),
+                "nearest_road_accuracy": doc["stages"]["nearest"]["accuracy"],
+                "classifier_accuracy": doc["stages"]["classifier"]["accuracy"],
+            }
         index_items.append(item)
+    unknown = sorted(set(story) - set(trips))
+    if unknown:
+        raise Discrepancy(f"story files for trips that do not exist: {unknown}")
     index_items.sort(key=lambda i: (i["partition"] != "student_test", i["id"]))
 
+    story_block = story_summary(story, checks) if story else None
     summary = build_summary(hv_rows, da_rows, ev_json, trips, checks)
+    if story_block is not None:
+        summary["story"] = story_block
     models = build_models(summary, checks)  # before summary is serialised, so its checks land in summary["verification"]
     files["summary.json"] = dumps(summary)
     files["models.json"] = dumps(models)
@@ -707,7 +771,10 @@ def build_all() -> dict[str, str]:
     total = sum(len(t.encode()) for t in files.values())
     if total > MAX_TOTAL_BYTES:
         raise Discrepancy(f"total {total} bytes is over {MAX_TOTAL_BYTES}")
-    files["MANIFEST.json"] = dumps({"inputs_sha256": {p: sha256(ROOT / p) for p in input_paths()}})
+    manifest: dict = {"inputs_sha256": {p: sha256(ROOT / p) for p in input_paths()}}
+    if story:
+        manifest["story_outputs_sha256"] = {f"story/{tid}.json": hashlib.sha256(text.encode()).hexdigest() for tid, (_, text) in sorted(story.items())}
+    files["MANIFEST.json"] = dumps(manifest)
     return files
 
 
@@ -720,6 +787,8 @@ def input_paths() -> list[str]:
         "results/five_model_comparison.csv",
         "results/tuned_vs_untuned.csv",
         "results/hmm_param_sweep.csv",
+        "results/best_tuned_model.joblib",
+        "results/model_checksums.sha256",
     ]
     paths += sorted(p.relative_to(ROOT).as_posix() for p in MAPS.glob("*.html"))
     return paths
@@ -732,7 +801,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     out = Path(args.out)
     try:
-        files = build_all()
+        files = build_all(out / "story")
     except Discrepancy as e:
         print(f"DISCREPANCY: {e}", file=sys.stderr)
         return 2
