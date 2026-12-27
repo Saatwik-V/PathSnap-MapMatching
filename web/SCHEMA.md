@@ -155,7 +155,7 @@ ignores it keeps working. Produced by `scripts/build_story_data.py` (see `docs/1
 and why only some trips get everything). The data is a **replay of a re-run of the saved pipeline**, not live matching.
 
 Where it appears
-* `index.json` trip entries (student-test trips only) gain optional `centre`, `truth_km` and `story`.
+* `index.json` trip entries gain optional `centre` and `truth_km` (all 11 trips) and `story` (the ten student-test trips only).
 * `GET /api/trips/{id}/story` returns `web/api/data/story/<id>.json` (404 for trips without one; same ETag, caching and 422 rules as `/api/trips/{id}`).
 * `summary.json` gains an optional top-level `story` block (stage means over the ten trips).
 
@@ -208,10 +208,10 @@ interface StageData {
   accuracy: number;                    // fraction 0..1, == n_correct / n_total
   n_wrong: number;                     // == n_total - n_correct
   n_wrong_reverse_twin: number;        // of the wrong ones, how many sit on the opposite-direction twin of a route arc
-  continuity_pct?: number;             // percent; present for stages with a route (level "full"); nearest and classifier use the project's per-observation rule
+  continuity_pct?: number;             // percent; level "full" only. For nearest, classifier and hmm it is the project's per-observation figure (a repeated arc counts as a connected step), so it is NOT recomputable from the de-duplicated `route`; for repair it equals the saved route continuity and is recomputable
   code: (0 | 1 | 2)[];                 // per shown fix: 0 ok, 1 wrong, 2 wrong but on the reverse twin of a route arc
   running_correct: number[];           // per shown fix i: correct observations among observations 0..gps.idx[i] inclusive, counted over ALL observations
-  route?: { arcs: number[]; n_arcs: number };  // level "full" only: flat [u0, v0, u1, v1, ...], node indices into story.nodes, driving order
+  route?: { arcs: number[]; n_arcs: number };  // level "full" only: flat [u0, v0, u1, v1, ...], node indices into story.nodes, driving order; consecutive repeats of the same arc are collapsed
   at?: number[];                       // level "full" only: per shown fix, index (0-based) of the arc in route that the stage chose for that fix
 }
 

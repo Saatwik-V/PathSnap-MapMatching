@@ -7,7 +7,7 @@ PORT    ?= 8000
 TOY_DIR ?= data/toy
 
 .DEFAULT_GOAL := help
-.PHONY: help setup test test-fast lint typecheck secrets check reproduce-small verify-numbers toy-data api ui \
+.PHONY: help setup test test-fast lint typecheck secrets check story-data reproduce-small verify-numbers toy-data api ui \
         demo-map demo-screenshot model-checksums docker-build clean
 
 help:  ## list the targets
@@ -34,6 +34,10 @@ secrets:  ## offline secret scan
 	./scripts/check-no-secrets.sh
 
 check: lint typecheck secrets test  ## everything CI runs
+
+story-data:  ## rebuild the story data (re-runs the saved pipeline where it can be verified), then index.json and summary.json
+	$(BIN)/python scripts/build_story_data.py
+	$(BIN)/python scripts/build_replay_data.py
 
 reproduce-small:  ## re-score the committed model on committed features, verify README numbers, tiny grouped CV (about 20 s)
 	$(BIN)/python scripts/reproduce_small.py
