@@ -1,14 +1,16 @@
 import { VIEW_TITLES, formatRoute, type Route, type View } from '../lib/router';
 import { REPO_URL } from '../lib/content';
 import type { Theme } from '../lib/theme';
+import { describeHealth, type HealthState } from '../lib/health';
 
 interface Props {
   route: Route;
   theme: Theme;
   onToggleTheme: () => void;
+  health: HealthState;
 }
 
-const VIEWS: View[] = ['replay', 'compare', 'how', 'method'];
+const VIEWS: View[] = ['replay', 'compare', 'how', 'method', 'system'];
 
 function Mark() {
   return (
@@ -25,8 +27,24 @@ function Mark() {
   );
 }
 
-/** The sheet's title strip: the name, the five places the site goes (Source leaves the site), and the light and night-chart switch. */
-export function Header({ route, theme, onToggleTheme }: Props) {
+/** A dot and a short label for the replay API, from the live /api/health answer. Colour is never the only cue: the label and the dot's shape change too. */
+function StatusDot({ health, current }: { health: HealthState; current: boolean }) {
+  const { label, title } = describeHealth(health);
+  return (
+    <a className={`status-dot is-${health.level}`} href="#/system" title={title} aria-label={`${title} Open the System page.`} aria-current={current ? 'page' : undefined}>
+      <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
+        {health.level === 'live' && <circle cx="6" cy="6" r="5" />}
+        {health.level === 'degraded' && <path d="M6 0.8 L11.2 10.6 H0.8 Z" />}
+        {health.level === 'down' && <rect x="1" y="1" width="10" height="10" />}
+        {health.level === 'checking' && <circle cx="6" cy="6" r="4.2" fill="none" strokeWidth="1.6" strokeDasharray="3 2" />}
+      </svg>
+      <span>{label}</span>
+    </a>
+  );
+}
+
+/** The sheet's title strip: the name, the places the site goes (Source leaves the site), the API status, and the light and night-chart switch. */
+export function Header({ route, theme, onToggleTheme, health }: Props) {
   return (
     <header className="masthead">
       <a className="brand" href="#/replay" aria-label="PathSnap, replay">
@@ -50,6 +68,7 @@ export function Header({ route, theme, onToggleTheme }: Props) {
           </li>
         </ul>
       </nav>
+      <StatusDot health={health} current={route.view === 'system'} />
       <button type="button" className="theme-btn" onClick={onToggleTheme} aria-pressed={theme === 'dark'} aria-label="Night chart theme">
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
           {theme === 'dark' ? (

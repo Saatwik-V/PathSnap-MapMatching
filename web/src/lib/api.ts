@@ -1,5 +1,6 @@
 import { decodeTrip, DataError } from './decode';
 import { decodeSummary } from './summary';
+import { decodeHealth, judge, unreachable, type HealthState, type Probe } from './health';
 import { decodeModels, type DecodedModels } from './models';
 import type { DecodedSummary, DecodedTrip, TripIndex, TripIndexEntry } from './types';
 
@@ -62,6 +63,8 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
   let summaryCache: DecodedSummary | null = null;
   let modelsCache: DecodedModels | null = null;
 
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
   return {
     cachedTrip: (id: string): DecodedTrip | undefined => tripCache.get(id),
     async getIndex(signal?: AbortSignal): Promise<TripIndex> {
@@ -82,6 +85,28 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
       if (!s) throw new DataError('summary has an unexpected shape');
       summaryCache = s;
       return s;
+    },
+    /** One live check of /api/health. Never throws: a failure is the answer ("down"). Not cached; the header repeats it. */
+    async checkHealth(signal?: AbortSignal): Promise<HealthState> {
+      const t0 = now();
+      try {
+        const raw = await getJson(API.health, signal, fetchImpl);
+        return judge(decodeHealth(raw), now() - t0, Date.now());
+      } catch (e) {
+        if (isAbort(e)) throw e;
+        return unreachable(e instanceof Error ? e.message : 'No answer.', now() - t0, Date.now());
+      }
+    },
+    /** HEAD each public endpoint for the System page's table. Only status and time are read; the bodies are never downloaded. */
+    async probe(url: string, signal?: AbortSignal): Promise<Probe> {
+      const t0 = now();
+      try {
+        const res = await fetchImpl(url, { method: 'HEAD', signal });
+        return { url, ok: res.ok, status: res.status, ms: now() - t0 };
+      } catch (e) {
+        if (isAbort(e)) throw e;
+        return { url, ok: false, status: null, ms: null };
+      }
     },
     async getModels(signal?: AbortSignal): Promise<DecodedModels> {
       if (modelsCache) return modelsCache;

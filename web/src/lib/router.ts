@@ -1,10 +1,10 @@
-export type Route = { view: 'replay'; trip: string | null } | { view: 'compare' } | { view: 'how' } | { view: 'method' };
+export type Route = { view: 'replay'; trip: string | null } | { view: 'compare' } | { view: 'how' } | { view: 'method' } | { view: 'system' };
 export type View = Route['view'];
 
 const ID = /^[A-Za-z0-9_-]{1,32}$/;
 
 /**
- * Hash routes: #/replay/<trip>, #/compare, #/how, #/method. The earlier deep link #trip=<id> still opens that trip.
+ * Hash routes: #/replay/<trip>, #/compare, #/how, #/method, #/system. The earlier deep link #trip=<id> still opens that trip.
  * Anything unknown falls back to the replay, so a stale or hand-typed link never shows a blank page.
  */
 export function parseHash(hash: string): Route {
@@ -21,6 +21,8 @@ export function parseHash(hash: string): Route {
       return { view: 'how' };
     case 'method':
       return { view: 'method' };
+    case 'system':
+      return { view: 'system' };
     case 'replay': {
       const id = parts[1] ? safeDecode(parts[1]) : null;
       return { view: 'replay', trip: id && ID.test(id) ? id : null };
@@ -52,4 +54,5 @@ export const VIEW_TITLES: Record<View, string> = {
   compare: 'Compare',
   how: 'How it works',
   method: 'Method',
+  system: 'System',
 };

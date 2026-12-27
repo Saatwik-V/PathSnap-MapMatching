@@ -137,9 +137,11 @@ with sync_playwright() as p:
     check(page.evaluate("document.documentElement.dataset.theme") == "dark", "the choice is remembered after a reload")
 
     # Pages.
-    for name, text in (("compare", "Pipeline stages"), ("method", "The pipeline"), ("how", "How it works")):
+    for name, text in (("compare", "Pipeline stages"), ("method", "The pipeline"), ("how", "How PathSnap works"), ("system", "Is it running?")):
         page.goto(base + f"/#/{name}", wait_until="load")
         page.wait_for_selector(f"text={text}", timeout=10000)
+    page.wait_for_selector("a.status-dot.is-live", timeout=10000)
+    check(True, "the header status dot turns live once /api/health answers")
     if shots:
         page.goto(base + "/#/replay/00000076", wait_until="load")
         page.wait_for_selector("text=Trip 00000076", timeout=15000)
