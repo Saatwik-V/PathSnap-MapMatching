@@ -66,8 +66,7 @@ The main remaining error is direction. The two sides of a street are almost iden
 
 ## Live demo
 
-<!-- TODO: after deployment, replace the placeholder below with the real address. Do not invent one. -->
-**Live demo: URL to be added after deployment (placeholder).**
+**Live demo: <https://pathsnap-replay.vercel.app>** (Vercel free tier: a static page plus one small Python function).
 
 An interactive replay of the saved results for the 10 student-test trips and 1 training trip: noisy GPS points, the true route and the route PathSnap matched, with the opposite-direction errors marked. It replays results the real pipeline produced earlier. It cannot match a new trip, because the course dataset is not published. How it is built, and what it can and cannot show: [docs/09-frontend.md](docs/09-frontend.md) and [docs/08-live-demo-architecture.md](docs/08-live-demo-architecture.md).
 
