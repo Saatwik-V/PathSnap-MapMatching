@@ -64,6 +64,13 @@ The main remaining error is direction. The two sides of a street are almost iden
 - All validation is grouped by trip, so no trip leaks between folds, and a guard in the code raises if that ever stops being true
 - Every prediction is computed when you ask for it, not looked up
 
+## Live demo
+
+<!-- TODO: after deployment, replace the placeholder below with the real address. Do not invent one. -->
+**Live demo: URL to be added after deployment (placeholder).**
+
+An interactive replay of the saved results for the 10 student-test trips and 1 training trip: noisy GPS points, the true route and the route PathSnap matched, with the opposite-direction errors marked. It replays results the real pipeline produced earlier. It cannot match a new trip, because the course dataset is not published. How it is built, and what it can and cannot show: [docs/09-frontend.md](docs/09-frontend.md) and [docs/08-live-demo-architecture.md](docs/08-live-demo-architecture.md).
+
 ## Try it
 
 The course dataset (`Student folder/`) is not in git (see [docs/03-build-run-test.md](docs/03-build-run-test.md) for the layout). Everything below runs without it, using the committed results and a small synthetic road network.
