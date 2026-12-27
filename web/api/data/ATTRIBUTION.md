@@ -33,10 +33,12 @@ The files in this folder are **adapted** from the original data and from this pr
   trip they are a random sample capped at 4000 arcs (`network.sampled`).
 * Coordinates are rounded to 6 decimals and stored in a column format.
 * The predicted route and all metrics are this project's own output, not part of the original dataset.
+* `story/*.json` holds per-stage results of a re-run of this project's saved pipeline (classifier, HMM, repair) and, for two trips, candidate road geometry
+  recovered by matching the saved features to the saved map. It is derived from the files above and this project's own results, not from raw dataset files.
 
 ## Licence of these files
 
-Under the share-alike term, the data files in `web/api/data/` (the `trips/` folder, `index.json` and `summary.json`)
+Under the share-alike term, the data files in `web/api/data/` (the `trips/` and `story/` folders, `index.json` and `summary.json`)
 are offered under **CC BY-SA 4.0**, with credit to the authors above. The project's code stays under the MIT licence
 (`LICENSE`).
 

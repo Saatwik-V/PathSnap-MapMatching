@@ -4,7 +4,7 @@ A public demo cannot run the pipeline: the raw course dataset (tracks, full road
 may not be redistributed. So the live demo **replays** results the real pipeline already produced. This note says what
 was extracted, how it was checked, and what the replay cannot show. The exact file format is in [`web/SCHEMA.md`](../web/SCHEMA.md).
 
-Build: `python scripts/build_replay_data.py` (standard library only, deterministic, `--check` reports staleness).
+Build: `python scripts/build_replay_data.py` (standard library only, deterministic, `--check` reports staleness; run `scripts/build_story_data.py` first when story files are to be refreshed).
 Output: `web/api/data/` (about 1.6 MB: 11 trip files of 39 to 220 KB, `index.json`, `summary.json`, `models.json`, `MANIFEST.json`, `ATTRIBUTION.md`).
 Tests: `tests/test_replay_data.py` (59 tests, no network).
 
@@ -53,6 +53,17 @@ in its reference route (after the 13th arc). It is kept as is and pinned in a te
 * **No geometry for the 10 evaluator trips**, so they appear only as metrics. Their continuity figure uses the older, looser rule and is labelled legacy.
 * **Training trip 00000061** has no PathSnap route, no metrics and an unknown exact length (1,429 or 1,430 points). It is flagged `counts_towards_accuracy_claims: false`.
 * **Not re-run:** nothing was recomputed through the model; the replay shows what was saved, so it cannot show new trips.
+
+## Story data (added later): what changed in the list above
+
+Since this note was written, a re-run of the saved pipeline produced part of what was listed as missing (see [11-story-data-feasibility.md](11-story-data-feasibility.md)):
+
+* **Per-point right/wrong flag:** now available for the nearest-road baseline and the classifier for all ten student-test trips, and for the HMM and repair stages for the two trips whose map holds the complete network (`00000007`, `00000052`). It is in `web/api/data/story/<id>.json`, not in the trip files (those are unchanged).
+* **Classifier-only route:** available as a route only for those two trips; for the other eight there is no arc geometry for 20% to 60% of the candidates.
+* **Counts cover all observations**, not just the shown subsample: the scoreboards are computed over every observation from `results/test_features.csv`.
+* Still missing: HMM-level flags for the other eight trips (a re-run on the sampled network lands near but not on the saved numbers), transition scores, latency for student-test trips, evaluator geometry.
+
+Build: `python scripts/build_story_data.py` then `python scripts/build_replay_data.py` (`make story-data`); `--check` on both. Format: [`web/SCHEMA.md`](../web/SCHEMA.md). Tests: `tests/test_story_data.py`.
 
 ## Honest limits that carry over
 

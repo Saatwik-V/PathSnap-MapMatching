@@ -13,6 +13,8 @@ Read in this order. Everything is written for someone who has not seen the proje
 | 06 | [06-methodology-audit.md](06-methodology-audit.md) | leakage and methodology audit: what is solid, what is weak, what could not be verified |
 | 07 | [07-replay-data.md](07-replay-data.md) | replay data extracted from the saved results for the public demo: what, how verified, what is missing |
 | 08 | [08-live-demo-architecture.md](08-live-demo-architecture.md) | the public replay demo: Vercel (static page + one Python function), the API contract, why replay-only, measured size and cold start, limits |
+| 09-10 | [09-frontend.md](09-frontend.md), [10-explainer.md](10-explainer.md) | the live demo frontend and the in-browser HMM explainer |
+| 11 | [11-story-data-feasibility.md](11-story-data-feasibility.md) | can the saved pipeline be re-run offline? What was reproduced exactly, and the story data built from it |
 | - | [results/](results/) | machine-generated evidence: headline-number check, test run, sanity-break run, reproduce-small output |
 | - | [demo/](demo/) | the offline trip viewer (HTML) and its screenshot |
 

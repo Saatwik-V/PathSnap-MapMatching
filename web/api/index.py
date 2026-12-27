@@ -9,6 +9,7 @@ Endpoints (the contract the frontend depends on):
     GET  /api/health         {"status","mode":"replay","trips","data_version"}
     GET  /api/trips          index.json (trips list) plus "mode": "replay"
     GET  /api/trips/{id}     one trip file, byte for byte; id must match ^[0-9]{8}$
+    GET  /api/trips/{id}/story  optional story data (stages, per-fix scoreboard, decision inspector); 404 for trips without it
     GET  /api/summary        summary.json
     GET  /api/models         models.json (five-model comparison, tuning, HMM settings grid)
     POST /api/predict        501: live inference is not offered (hidden from the OpenAPI schema)
@@ -95,10 +96,15 @@ class ReplayStore:
         self.models = Doc(self._read_bytes(self.data_dir / "models.json"))
 
         self.trips: dict[str, Doc] = {}
+        self.stories: dict[str, Doc] = {}
         for entry in self.index_entries:
             raw = self._read_bytes(self.data_dir / entry["file"])
             self._check_trip(entry, raw)
             self.trips[entry["id"]] = Doc(raw)
+            if "story" in entry:  # optional, additive: the story files are only expected for entries that announce one
+                story_raw = self._read_bytes(self.data_dir / entry["story"]["file"])
+                self._check_story(entry, story_raw)
+                self.stories[entry["id"]] = Doc(story_raw)
         self._check_no_stray_files()
 
         # /api/trips is index.json with one extra top-level field; it is the only body built by re-serialising.
@@ -110,6 +116,8 @@ class ReplayStore:
         digest = hashlib.sha256()
         for name in sorted(self.trips):
             digest.update(name.encode() + self.trips[name].etag.encode())
+        for name in sorted(self.stories):
+            digest.update(b"story" + name.encode() + self.stories[name].etag.encode())
         digest.update(self.summary.etag.encode())
         digest.update(self.models.etag.encode())
         digest.update(self._read_bytes(self.data_dir / "index.json"))
@@ -149,6 +157,9 @@ class ReplayStore:
             seen.add(tid)
             if e.get("file") != f"trips/{tid}.json":
                 raise DataError(f"index.json: trip {tid} has unexpected file {e.get('file')!r}")
+            story = e.get("story")
+            if story is not None and (not isinstance(story, dict) or story.get("file") != f"story/{tid}.json"):
+                raise DataError(f"index.json: trip {tid} has unexpected story entry")
         return trips
 
     def _check_summary(self, summary: Any) -> None:
@@ -180,10 +191,32 @@ class ReplayStore:
             if key not in trip:
                 raise DataError(f"trip {tid}: missing '{key}'")
 
+    def _check_story(self, entry: dict, raw: bytes) -> None:
+        tid = entry["id"]
+        if len(raw) != entry["story"].get("bytes"):
+            raise DataError(f"story {tid}: file is {len(raw)} bytes, index says {entry['story'].get('bytes')}")
+        try:
+            doc = json.loads(raw)
+        except ValueError as exc:
+            raise DataError(f"story {tid}: cannot parse: {exc}") from None
+        if doc.get("schema_version") != SCHEMA_VERSION or doc.get("id") != tid:
+            raise DataError(f"story {tid}: schema_version or id does not match the index")
+        if doc.get("level") != entry["story"].get("level") or doc.get("level") not in ("full", "points"):
+            raise DataError(f"story {tid}: level differs between the story file and index.json")
+        for key in ("n_total", "n_shown", "stages", "inspector"):
+            if key not in doc:
+                raise DataError(f"story {tid}: missing '{key}'")
+        if entry.get("n_points") != doc["n_total"] or entry.get("n_gps_shown") != doc["n_shown"]:
+            raise DataError(f"story {tid}: n_total or n_shown differs from index.json")
+
     def _check_no_stray_files(self) -> None:
         on_disk = {p.stem for p in (self.data_dir / "trips").glob("*.json")}
         if on_disk != set(self.trips):
             raise DataError(f"trips/ and index.json disagree: {sorted(on_disk ^ set(self.trips))}")
+        story_dir = self.data_dir / "story"
+        story_on_disk = {p.stem for p in story_dir.glob("*.json")} if story_dir.is_dir() else set()
+        if story_on_disk != set(self.stories):
+            raise DataError(f"story/ and index.json disagree: {sorted(story_on_disk ^ set(self.stories))}")
 
 
 def _data_dir() -> Path:
@@ -271,6 +304,26 @@ def list_trips(request: Request) -> Response:
     return _json_response(request, store.listing)
 
 
+@app.head("/api/trips/{trip_id}/story", include_in_schema=False)
+@app.get("/api/trips/{trip_id}/story")
+def get_story(request: Request, trip_id: str = TripId) -> Response:
+    """Optional story data for one trip (stages, per-fix scoreboard, decision inspector; schema in web/SCHEMA.md). Registered before the
+    generic trip route, which would otherwise swallow the path."""
+    if request.scope["path"] != f"/api/trips/{trip_id}/story":
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "Invalid request parameters.", "errors": [{"where": "path.trip_id", "problem": "Not an 8-digit trip id."}]},
+        )
+    doc = store.stories.get(trip_id)
+    if doc is None:
+        if trip_id in store.evaluator_ids:
+            raise HTTPException(status_code=404, detail=f"Trip {trip_id} is an evaluator trip: metrics only, no geometry exists. See /api/summary.")
+        if trip_id in store.trips:
+            raise HTTPException(status_code=404, detail=f"Trip {trip_id} has no story data (only the ten student-test trips do). See /api/trips.")
+        raise HTTPException(status_code=404, detail=f"Trip {trip_id} is not in this replay. See /api/trips.")
+    return _json_response(request, doc)
+
+
 # `:path` so that an encoded slash ("..%2f") reaches the validator and gets a 422 instead of falling through to a 404.
 @app.head("/api/trips/{trip_id:path}", include_in_schema=False)
 @app.get("/api/trips/{trip_id:path}")
@@ -317,4 +370,4 @@ def predict_not_offered() -> JSONResponse:
 @app.get("/", include_in_schema=False)
 def root() -> dict:
     """Only reachable when this app is run on its own (Render, local); on Vercel '/' is the static site."""
-    return {"service": "PathSnap replay API", "mode": MODE, "endpoints": ["/api/health", "/api/trips", "/api/trips/{id}", "/api/summary", "/api/models"]}
+    return {"service": "PathSnap replay API", "mode": MODE, "endpoints": ["/api/health", "/api/trips", "/api/trips/{id}", "/api/trips/{id}/story", "/api/summary", "/api/models"]}
