@@ -10,7 +10,7 @@ interface Props {
   onToggle: (id: LayerId, on: boolean) => void;
 }
 
-function Swatch({ id }: { id: LayerId }) {
+export function Swatch({ id }: { id: LayerId }) {
   const common = { width: 38, height: 14, viewBox: '0 0 38 14', 'aria-hidden': true, focusable: false } as const;
   switch (id) {
     case 'network':

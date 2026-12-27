@@ -13,11 +13,48 @@ export interface Frame {
   zoom: number;
 }
 
+/** One road lit by the inspector, in normalised Web Mercator. */
+export interface MomentRoad {
+  w: [number, number, number, number];
+  /** metres from the fix, for the label */
+  dist: number;
+}
+
+/** The inspector overlay: one fix and the roads close to it, ready to draw. */
+export interface MomentDraw {
+  /** index of the fix */
+  fix: number;
+  roads: MomentRoad[];
+  /** rank (index into roads) the HMM chose, and the classifier's own favourite, when the data says */
+  pickHmm: number | null;
+  pickClassifier: number | null;
+  /** the arc of PathSnap's saved route nearest to the fix, drawn heavier when the roads are plain nearby roads; null otherwise */
+  chosen: { arc: number; cls: number } | null;
+  /** 0..1 entrance animation */
+  t: number;
+}
+
+/** Effects layered on the map by the story and the inspector. */
+export interface Fx {
+  /** draw reverse-direction arcs in the route colour, so a later beat can reveal them */
+  maskTwin: boolean;
+  /** pulse the reverse-direction arcs */
+  emphasizeTwin: boolean;
+  moment: MomentDraw | null;
+  /** per shown fix 0 right, 1 wrong, 2 wrong on the reverse twin, for the stage on screen (saved flags only), or null. Wrong fixes get a ring. */
+  pointFlags: Uint8Array | null;
+  /** performance.now(), for pulses */
+  now: number;
+}
+
+export const NO_FX: Fx = { maskTwin: false, emphasizeTwin: false, moment: null, pointFlags: null, now: 0 };
+
 export interface Scene {
   trip: DecodedTrip;
   analysis: TripAnalysis;
   flags: LayerFlags;
   palette: Palette;
+  fx?: Fx;
 }
 
 /** What the replay clock says right now. */
@@ -31,6 +68,8 @@ export interface PlayView {
   /** metres of the PathSnap route revealed (the whole length when the reveal is complete or switched off) */
   revealPos: number;
   whole: boolean;
+  /** the clock is running, so new fixes ping */
+  playing?: boolean;
 }
 
 export function laneOffset(zoom: number): number {
@@ -132,15 +171,32 @@ export function drawMatched(ctx: CanvasRenderingContext2D, f: Frame, s: Scene, p
       ctx.stroke();
       ctx.setLineDash([]);
     };
+    const fx = s.fx ?? NO_FX;
     // Arcs without a usable class (-1) are drawn like on-route arcs.
     if (flags.onRoute) {
       pass(0, palette.onRoute, 2.5, null, false);
       pass(-1, palette.onRoute, 2.5, null, false);
+      if (fx.maskTwin) pass(1, palette.onRoute, 2.5, null, false);
     }
     if (flags.offRoute) pass(2, palette.offRoute, 2.75, [6, 3.5], false);
-    if (flags.twin) pass(1, palette.twin, 3.5, null, true);
+    if (flags.twin && !fx.maskTwin) {
+      if (fx.emphasizeTwin) {
+        const glow = 0.28 + 0.2 * Math.sin(fx.now / 260);
+        ctx.setLineDash([]);
+        ctx.strokeStyle = palette.twin;
+        ctx.globalAlpha = Math.max(0.08, glow);
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        strokeRange(ctx, pred.world, 0, lim.arc, f, lane, pred.classes, 1, lim.frac);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      pass(1, palette.twin, fx.emphasizeTwin ? 5 : 3.5, null, true);
+      // A short burst on each wrong-side road the drive has just passed. They stay drawn in orange afterwards.
+      if (!p.whole) pops(ctx, pred.world, pred.classes, lim.arc, f, lane, palette.twin);
+    }
     if (flags.truth) chevrons(ctx, trip.truth.world, trip.truth.count, trip.truth.count, f, lane, null, -1, palette.truthChevron, null);
-    if (flags.twin) chevrons(ctx, pred.world, pred.count, lim.arc, f, lane, pred.classes, 1, palette.twinChevron, palette.halo);
+    if (flags.twin && !fx.maskTwin) chevrons(ctx, pred.world, pred.count, lim.arc, f, lane, pred.classes, 1, palette.twinChevron, palette.halo);
 
     if (flags.snap && flags.gps) {
       const n = Math.min(p.shown, trip.gps.count);
@@ -195,6 +251,60 @@ export function drawLive(ctx: CanvasRenderingContext2D, f: Frame, s: Scene, p: P
     ctx.fill();
     ctx.stroke();
   }
+  const pf = s.fx?.pointFlags ?? null;
+  if (flags.gps && pf) {
+    // Only when the data carries per-fix flags for the stage on screen: a ring on each fix that stage got wrong.
+    const n = Math.min(p.shown, g.count, pf.length);
+    const r = f.zoom >= 15 ? 6.5 : 5;
+    ctx.lineWidth = 2;
+    for (const [wanted, color] of [[1, palette.offRoute], [2, palette.twin]] as const) {
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        if (pf[i] !== wanted) continue;
+        const x = (g.worldX[i] as number) * f.scale - f.offX;
+        const y = (g.worldY[i] as number) * f.scale - f.offY;
+        if (x < -8 || y < -8 || x > f.w + 8 || y > f.h + 8) continue;
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+    }
+  }
+  if (flags.gps && p.playing && p.shown > 0) {
+    // New fixes ping outwards and fade, so the eye can see the readings arrive.
+    const n = Math.min(p.shown, g.count);
+    ctx.strokeStyle = palette.gpsFill;
+    ctx.lineWidth = 1.5;
+    for (let a = 0; a < 9 && n - 1 - a >= 0; a++) {
+      const i = n - 1 - a;
+      const x = (g.worldX[i] as number) * f.scale - f.offX;
+      const y = (g.worldY[i] as number) * f.scale - f.offY;
+      ctx.globalAlpha = 0.85 * (1 - a / 9);
+      ctx.beginPath();
+      ctx.arc(x, y, 4 + a * 2.4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (showVehicle && g.count > 0 && p.shown > 1) {
+    // A short comet tail behind the vehicle.
+    const n = Math.min(p.shown, g.count);
+    const tail = Math.min(n - 1, 16);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = palette.vehicle;
+    ctx.lineWidth = 3;
+    for (let j = 0; j < tail; j++) {
+      const i = n - 1 - j;
+      ctx.globalAlpha = 0.55 * (1 - j / tail);
+      ctx.beginPath();
+      ctx.moveTo((g.worldX[i] as number) * f.scale - f.offX, (g.worldY[i] as number) * f.scale - f.offY);
+      ctx.lineTo((g.worldX[i - 1] as number) * f.scale - f.offX, (g.worldY[i - 1] as number) * f.scale - f.offY);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (s.fx?.moment) drawMoment(ctx, f, s, s.fx.moment);
   if (showVehicle && g.count > 0) {
     const x = p.wx * f.scale - f.offX;
     const y = p.wy * f.scale - f.offY;
@@ -273,9 +383,134 @@ function chevrons(
   ctx.stroke(path);
 }
 
-/** The smallest of 1, 2, 5 x 10^n that is at least `raw`. */
-export function niceStep(raw: number): number {
-  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
-  for (const m of [1, 2, 5, 10]) if (m * pow >= raw) return m * pow;
-  return 10 * pow;
+/** Expanding rings on the reverse-direction arcs that the reveal has only just passed. */
+function pops(ctx: CanvasRenderingContext2D, world: Float64Array, classes: Int8Array, limit: number, f: Frame, lane: number, color: string): void {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  for (let k = Math.max(0, limit - 7); k < limit; k++) {
+    if (classes[k] !== 1) continue;
+    const age = (limit - 1 - k) / 7;
+    const o = k * 4;
+    let x = (((world[o] as number) + (world[o + 2] as number)) / 2) * f.scale - f.offX;
+    let y = (((world[o + 1] as number) + (world[o + 3] as number)) / 2) * f.scale - f.offY;
+    const dx = ((world[o + 2] as number) - (world[o] as number)) * f.scale;
+    const dy = ((world[o + 3] as number) - (world[o + 1] as number)) * f.scale;
+    const len = Math.hypot(dx, dy);
+    if (len > 0.01) {
+      x += (-dy / len) * lane;
+      y += (dx / len) * lane;
+    }
+    if (x < -30 || y < -30 || x > f.w + 30 || y > f.h + 30) continue;
+    ctx.globalAlpha = 0.9 * (1 - age);
+    ctx.beginPath();
+    ctx.arc(x, y, 7 + age * 26, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** The inspector: the roads lit and numbered by distance, spokes from the fix to each, and the chosen road drawn heavier. */
+function drawMoment(ctx: CanvasRenderingContext2D, f: Frame, s: Scene, m: MomentDraw): void {
+  const { trip, palette } = s;
+  const g = trip.gps;
+  const fx = (g.worldX[m.fix] as number) * f.scale - f.offX;
+  const fy = (g.worldY[m.fix] as number) * f.scale - f.offY;
+  const ease = (v: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, v)), 3);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([]);
+  const feet: { x: number; y: number }[] = [];
+  m.roads.forEach((r, i) => {
+    const x1 = r.w[0] * f.scale - f.offX;
+    const y1 = r.w[1] * f.scale - f.offY;
+    const x2 = r.w[2] * f.scale - f.offX;
+    const y2 = r.w[3] * f.scale - f.offY;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len2 = dx * dx + dy * dy;
+    const u = len2 > 0 ? Math.max(0, Math.min(1, ((fx - x1) * dx + (fy - y1) * dy) / len2)) : 0;
+    feet.push({ x: x1 + u * dx, y: y1 + u * dy });
+    const p = ease(m.t * 1.8 - i * 0.09);
+    if (p <= 0) return;
+    const hmm = i === m.pickHmm;
+    ctx.globalAlpha = (i === 0 || hmm ? 1 : Math.max(0.45, 0.8 - i * 0.04)) * p;
+    ctx.strokeStyle = palette.halo;
+    ctx.lineWidth = hmm ? 10 : 7;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 + dx * p, y1 + dy * p);
+    ctx.stroke();
+    ctx.strokeStyle = hmm ? palette.onRoute : palette.cand;
+    ctx.lineWidth = hmm ? 6 : 4;
+    ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+  m.roads.forEach((_r, i) => {
+    const p = ease(m.t * 1.8 - i * 0.09);
+    if (p <= 0) return;
+    const q = feet[i] as { x: number; y: number };
+    ctx.strokeStyle = palette.cand;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.globalAlpha = 0.9 * p;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(fx + (q.x - fx) * p, fy + (q.y - fy) * p);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = p;
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 8.5, 0, Math.PI * 2);
+    ctx.fillStyle = i === m.pickHmm ? palette.onRoute : palette.halo;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = i === m.pickHmm ? palette.halo : palette.ink;
+    ctx.font = '700 10px "Overpass Variable", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), q.x, q.y + 0.5);
+  });
+  ctx.globalAlpha = 1;
+  if (m.chosen && m.t > 0.55 && trip.pred) {
+    const o = m.chosen.arc * 4;
+    const pred = trip.pred;
+    const x1 = (pred.world[o] as number) * f.scale - f.offX;
+    const y1 = (pred.world[o + 1] as number) * f.scale - f.offY;
+    const x2 = (pred.world[o + 2] as number) * f.scale - f.offX;
+    const y2 = (pred.world[o + 3] as number) * f.scale - f.offY;
+    const lane = laneOffset(f.zoom);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const ox = (-dy / len) * lane;
+    const oy = (dx / len) * lane;
+    ctx.globalAlpha = Math.min(1, (m.t - 0.55) * 4);
+    ctx.strokeStyle = palette.halo;
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(x1 + ox, y1 + oy);
+    ctx.lineTo(x2 + ox, y2 + oy);
+    ctx.stroke();
+    ctx.strokeStyle = m.chosen.cls === 1 ? palette.twin : palette.onRoute;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // The fix itself: a ring that breathes.
+  const pulse = 14 + 3 * Math.sin((s.fx?.now ?? 0) / 220);
+  ctx.strokeStyle = palette.halo;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(fx, fy, pulse, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = palette.gpsFill;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fillStyle = palette.gpsFill;
+  ctx.beginPath();
+  ctx.arc(fx, fy, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
 }

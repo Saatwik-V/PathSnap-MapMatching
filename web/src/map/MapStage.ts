@@ -6,7 +6,7 @@ import { revealedLength } from '../lib/analysis';
 import { trailStateAt } from '../lib/trail';
 import type { ReplayEngine } from '../lib/engine';
 import type { DecodedTrip } from '../lib/types';
-import { drawBase, drawLive, drawMatched, niceStep, type Frame, type PlayView, type Scene } from './draw';
+import { drawBase, drawLive, drawMatched, NO_FX, type Frame, type Fx, type MomentDraw, type MomentRoad, type PlayView, type Scene } from './draw';
 import { DEFAULT_LAYERS, PALETTES, type LayerFlags } from './palette';
 import type { Theme } from '../lib/theme';
 import { FilteredTileLayer } from './tiles';
@@ -23,6 +23,18 @@ export interface Insets {
 
 export interface StageHooks {
   onTilesDown: (down: boolean) => void;
+  /** a click or tap on the map: the index of the nearest fix already passed, or null when none is close enough */
+  onPick?: (fix: number | null) => void;
+}
+
+/** The inspector's input: one fix and the roads near it. */
+export interface MomentInput {
+  fix: number;
+  roads: MomentRoad[];
+  pickHmm: number | null;
+  pickClassifier: number | null;
+  /** draw PathSnap's saved arc nearest the fix as well (used with plain nearby roads) */
+  showRouteArc: boolean;
 }
 
 export interface PerfCounters {
@@ -41,20 +53,20 @@ export class MapStage {
   private base: HTMLCanvasElement;
   private matched: HTMLCanvasElement;
   private live: HTMLCanvasElement;
-  private neat: HTMLCanvasElement;
-  private spot: HTMLDivElement;
   private trip: DecodedTrip | null = null;
   private analysis: TripAnalysis | null = null;
   private flags: LayerFlags = DEFAULT_LAYERS;
   private theme: Theme = 'light';
   private revealWhole = false;
   private split: number | null = null;
-  private spotBounds: [number, number, number, number] | null = null;
   private insets: Insets = { top: 56, right: 24, bottom: 24, left: 24 };
   private reduced = false;
   private engine: ReplayEngine | null = null;
   private unbind: (() => void) | null = null;
-  private dirty = { base: true, matched: true, live: true, neat: true };
+  private dirty = { base: true, matched: true, live: true };
+  private fxBase = { maskTwin: false, emphasizeTwin: false };
+  private pointFlags: Uint8Array | null = null;
+  private moment: { input: MomentInput; since: number } | null = null;
   private raf = 0;
   private destroyed = false;
   private tiles: FilteredTileLayer;
@@ -102,12 +114,9 @@ export class MapStage {
     this.base = make('ps-canvas ps-base');
     this.matched = make('ps-canvas ps-matched');
     this.live = make('ps-canvas ps-live');
-    this.neat = make('ps-canvas ps-neatline');
-    this.spot = L.DomUtil.create('div', 'ps-spot', map.getContainer());
-    this.spot.setAttribute('aria-hidden', 'true');
-    this.spot.hidden = true;
 
     map.on('move zoom resize', this.onMove, this);
+    map.on('click', this.onClick, this);
     this.ro = new ResizeObserver(() => {
       map.invalidateSize({ animate: false });
       this.invalidate();
@@ -175,10 +184,42 @@ export class MapStage {
   zoomBy(d: number): void {
     this.map.setZoom(this.map.getZoom() + d, { animate: false });
   }
-  /** Ring the dimming spotlight around a box, or remove it with null. */
-  spotlight(bounds: [number, number, number, number] | null): void {
-    this.spotBounds = bounds;
-    this.placeSpot();
+  /** Effects for the story: show the reverse-direction roads in the route colour, or pulse them. */
+  setEffects(fx: { maskTwin: boolean; emphasizeTwin: boolean }): void {
+    this.fxBase = fx;
+    this.dirty.matched = true;
+    this.schedule();
+  }
+  /** Saved per-fix flags for the stage on screen (0 right, 1 wrong, 2 wrong on the reverse twin), or null. Wrong fixes are ringed. */
+  setPointFlags(flags: Uint8Array | null): void {
+    this.pointFlags = flags;
+    this.dirty.live = true;
+    this.schedule();
+  }
+  /** Light the roads near one fix (the inspector, and the story's "several roads are close" beat), or switch it off with null. */
+  setMoment(input: MomentInput | null): void {
+    this.moment = input ? { input, since: performance.now() } : null;
+    this.dirty.matched = this.dirty.live = true;
+    this.schedule();
+  }
+  /** Show the matched layer faded: the route on screen is the final one standing in for a stage whose own route is not in the data. */
+  setGhost(on: boolean): void {
+    this.matched.dataset.ghost = on ? 'true' : 'false';
+  }
+  /** Fade the matched layer out and in again, so a changed route does not just pop. */
+  pulseSwap(): void {
+    if (this.reduced) return;
+    this.matched.classList.remove('is-swapping');
+    void this.matched.offsetWidth;
+    this.matched.classList.add('is-swapping');
+  }
+  /** Fly to one fix at street level. */
+  focusFix(fix: number, zoom = 17): void {
+    const g = this.trip?.gps;
+    if (!g || fix < 0 || fix >= g.count) return;
+    const ll = L.latLng(g.lat[fix] as number, g.lon[fix] as number);
+    if (this.reduced) this.map.setView(ll, zoom, { animate: false });
+    else this.map.flyTo(ll, zoom, { duration: 1.2 });
   }
   get size(): { w: number; h: number } {
     const s = this.map.getSize();
@@ -189,14 +230,36 @@ export class MapStage {
 
   private onMove = (): void => {
     this.invalidate();
-    this.placeSpot();
   };
+  private onClick = (e: L.LeafletMouseEvent): void => {
+    this.hooks.onPick?.(this.fixNear(e.containerPoint.x, e.containerPoint.y, 56));
+  };
+  /** The nearest fix the vehicle has passed, within `maxPx` screen pixels of (x, y), or null. */
+  fixNear(x: number, y: number, maxPx: number): number | null {
+    const trip = this.trip;
+    const f = this.frame();
+    if (!trip || !f) return null;
+    const g = trip.gps;
+    const shown = this.engine ? Math.min(this.engine.shown, g.count) : g.count;
+    let best = -1;
+    let bestD = maxPx * maxPx;
+    for (let i = 0; i < shown; i++) {
+      const dx = (g.worldX[i] as number) * f.scale - f.offX - x;
+      const dy = (g.worldY[i] as number) * f.scale - f.offY - y;
+      const d = dx * dx + dy * dy;
+      if (d <= bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best >= 0 ? best : null;
+  }
   private onClock = (): void => {
     this.dirty.matched = this.dirty.live = true;
     this.schedule();
   };
   private invalidate(): void {
-    this.dirty = { base: true, matched: true, live: true, neat: true };
+    this.dirty = { base: true, matched: true, live: true };
     this.schedule();
   }
   private schedule(): void {
@@ -205,26 +268,6 @@ export class MapStage {
       this.raf = 0;
       if (!this.destroyed) this.paint();
     });
-  }
-
-  private placeSpot(): void {
-    const b = this.spotBounds;
-    if (!b) {
-      this.spot.hidden = true;
-      return;
-    }
-    const a = this.map.latLngToContainerPoint([b[2], b[1]]);
-    const c = this.map.latLngToContainerPoint([b[0], b[3]]);
-    const pad = 18;
-    const x = Math.min(a.x, c.x) - pad;
-    const y = Math.min(a.y, c.y) - pad;
-    Object.assign(this.spot.style, {
-      left: `${x}px`,
-      top: `${y}px`,
-      width: `${Math.abs(c.x - a.x) + 2 * pad}px`,
-      height: `${Math.abs(c.y - a.y) + 2 * pad}px`,
-    });
-    this.spot.hidden = false;
   }
 
   private frame(): Frame | null {
@@ -245,7 +288,7 @@ export class MapStage {
     const st = trailStateAt(trip.gps, a.trail, e.t);
     const done = e.t >= e.span;
     const whole = this.revealWhole || done;
-    return { shown: st.shown, wx: st.wx, wy: st.wy, heading: st.heading, revealPos: revealedLength(a, st.index, st.frac, whole), whole };
+    return { shown: st.shown, wx: st.wx, wy: st.wy, heading: st.heading, revealPos: revealedLength(a, st.index, st.frac, whole), whole, playing: e.moving };
   }
 
   private prep(c: HTMLCanvasElement, size: { x: number; y: number }, dpr: number): CanvasRenderingContext2D | null {
@@ -272,8 +315,14 @@ export class MapStage {
     const dpr = window.devicePixelRatio || 1;
     const palette = PALETTES[this.theme];
     const d = this.dirty;
-    this.dirty = { base: false, matched: false, live: false, neat: false };
-    const scene: Scene | null = this.trip && this.analysis ? { trip: this.trip, analysis: this.analysis, flags: this.flags, palette } : null;
+    this.dirty = { base: false, matched: false, live: false };
+    const now = performance.now();
+    const m = this.moment;
+    const momentDraw = m && this.trip && this.analysis ? this.momentDraw(m.input, Math.min(1, (now - m.since) / (this.reduced ? 1 : 650))) : null;
+    const fx: Fx = { ...NO_FX, ...this.fxBase, moment: momentDraw, pointFlags: this.pointFlags, now };
+    const scene: Scene | null = this.trip && this.analysis ? { trip: this.trip, analysis: this.analysis, flags: this.flags, palette, fx } : null;
+    // Keep repainting while something breathes or is still arriving.
+    const animating = !!momentDraw || this.fxBase.emphasizeTwin;
     const p = this.playView(f);
 
     if (d.base) {
@@ -298,7 +347,11 @@ export class MapStage {
       const ctx = this.prep(this.live, size, dpr);
       if (ctx && scene) drawLive(ctx, f, scene, p, true);
     }
-    if (d.neat) this.drawNeatline(size, dpr, palette.label, palette.labelHalo);
+    if (animating) {
+      this.dirty.live = true;
+      if (this.fxBase.emphasizeTwin) this.dirty.matched = true;
+      this.schedule();
+    }
 
     const ms = performance.now() - t0;
     this.perf.frames++;
@@ -307,61 +360,13 @@ export class MapStage {
     (window as unknown as { __pathsnapPerf?: PerfCounters }).__pathsnapPerf = this.perf;
   }
 
-  /** Survey-sheet edge: ticks at round latitude and longitude values, with the values written along the left and bottom edges. */
-  private drawNeatline(size: L.Point, dpr: number, ink: string, halo: string): void {
-    const ctx = this.prep(this.neat, size, dpr);
-    if (!ctx) return;
-    const map = this.map;
-    const b = map.getBounds();
-    const center = map.getCenter();
-    const lonPerPx = (b.getEast() - b.getWest()) / size.x;
-    const latPerPx = lonPerPx * Math.cos((center.lat * Math.PI) / 180);
-    const step = niceStep(lonPerPx * 120);
-    const decimals = Math.max(0, Math.ceil(-Math.log10(step) - 1e-9));
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 1;
-    ctx.font = '600 10px "Overpass Variable", system-ui, sans-serif';
-    ctx.textBaseline = 'alphabetic';
-    const label = (text: string, x: number, y: number, rotate: number) => {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rotate);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = halo;
-      ctx.lineJoin = 'round';
-      ctx.strokeText(text, 0, 0);
-      ctx.fillStyle = ink;
-      ctx.fillText(text, 0, 0);
-      ctx.restore();
-    };
-    const minor = step / 5;
-    for (let lon = Math.ceil(b.getWest() / minor) * minor; lon <= b.getEast(); lon += minor) {
-      const x = Math.round(map.latLngToContainerPoint([center.lat, lon]).x) + 0.5;
-      const major = Math.abs(lon / step - Math.round(lon / step)) < 1e-6;
-      const len = major ? 9 : 4;
-      ctx.beginPath();
-      ctx.moveTo(x, size.y);
-      ctx.lineTo(x, size.y - len);
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, len);
-      ctx.stroke();
-      if (major && x > 40 && x < size.x - 120) label(`${Math.abs(lon).toFixed(decimals)}\u00b0${lon < 0 ? 'W' : 'E'}`, x + 3, size.y - 11, 0);
-    }
-    const latStep = niceStep(latPerPx * 120);
-    const latDecimals = Math.max(0, Math.ceil(-Math.log10(latStep) - 1e-9));
-    const latMinor = latStep / 5;
-    for (let lat = Math.ceil(b.getSouth() / latMinor) * latMinor; lat <= b.getNorth(); lat += latMinor) {
-      const y = Math.round(map.latLngToContainerPoint([lat, center.lng]).y) + 0.5;
-      const major = Math.abs(lat / latStep - Math.round(lat / latStep)) < 1e-6;
-      const len = major ? 9 : 4;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(len, y);
-      ctx.moveTo(size.x, y);
-      ctx.lineTo(size.x - len, y);
-      ctx.stroke();
-      if (major && y > 50 && y < size.y - 50) label(`${Math.abs(lat).toFixed(latDecimals)}\u00b0${lat < 0 ? 'S' : 'N'}`, 11, y - 3, -Math.PI / 2);
-    }
+  private momentDraw(input: MomentInput, t: number): MomentDraw | null {
+    const trip = this.trip;
+    const a = this.analysis;
+    if (!trip || !a) return null;
+    const sn = a.snaps[input.fix];
+    const chosen = input.showRouteArc && sn && trip.pred ? { arc: sn.arc, cls: (trip.pred.classes[sn.arc] as number | undefined) ?? -1 } : null;
+    return { fix: input.fix, roads: input.roads, pickHmm: input.pickHmm, pickClassifier: input.pickClassifier, chosen, t };
   }
 
   destroy(): void {
@@ -371,6 +376,7 @@ export class MapStage {
     this.raf = 0;
     this.ro.disconnect();
     this.map.off('move zoom resize', this.onMove, this);
+    this.map.off('click', this.onClick, this);
     this.map.remove();
   }
 }

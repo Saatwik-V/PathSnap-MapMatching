@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { createApi, type Api } from './lib/api';
 import { VIEW_TITLES } from './lib/router';
 import { useRoute } from './hooks/useRoute';
@@ -45,6 +45,11 @@ export default function App({ api: apiProp, autoplay = false }: { api?: Api; aut
   const health = useHealth(api);
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
+  const [guideAsk, setGuideAsk] = useState(false);
+  const askGuide = useCallback(() => {
+    if (route.view !== 'replay') go({ view: 'replay', trip: null });
+    setGuideAsk(true);
+  }, [route.view, go]);
 
   // A new section gets its own title and the focus, so a keyboard or screen-reader user starts at the top of it.
   useEffect(() => {
@@ -62,10 +67,10 @@ export default function App({ api: apiProp, autoplay = false }: { api?: Api; aut
       <a className="skip" href="#main" onClick={(e) => (e.preventDefault(), main.current?.focus())}>
         Skip to the content
       </a>
-      <Header route={route} theme={theme} onToggleTheme={toggleTheme} health={health.state} />
+      <Header route={route} theme={theme} onToggleTheme={toggleTheme} health={health.state} onGuide={askGuide} />
       <main id="main" ref={main} tabIndex={-1} className="main">
         {route.view === 'replay' && (
-          <ReplayView api={api} tripId={route.trip} onTrip={(id) => go({ view: 'replay', trip: id })} theme={theme} reducedMotion={reduced} autoplay={autoplay} />
+          <ReplayView api={api} tripId={route.trip} onTrip={(id) => go({ view: 'replay', trip: id })} theme={theme} reducedMotion={reduced} autoplay={autoplay} guideRequest={guideAsk} onGuideHandled={() => setGuideAsk(false)} />
         )}
         <Boundary>
           <Suspense fallback={<LoadingSheet label="Loading" />}>

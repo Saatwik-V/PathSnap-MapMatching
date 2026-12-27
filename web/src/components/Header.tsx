@@ -8,6 +8,7 @@ interface Props {
   theme: Theme;
   onToggleTheme: () => void;
   health: HealthState;
+  onGuide: () => void;
 }
 
 const VIEWS: View[] = ['replay', 'compare', 'how', 'method', 'system'];
@@ -44,15 +45,14 @@ function StatusDot({ health, current }: { health: HealthState; current: boolean 
 }
 
 /** The sheet's title strip: the name, the places the site goes (Source leaves the site), the API status, and the light and night-chart switch. */
-export function Header({ route, theme, onToggleTheme, health }: Props) {
+export function Header({ route, theme, onToggleTheme, health, onGuide }: Props) {
   return (
     <header className="masthead">
       <a className="brand" href="#/replay" aria-label="PathSnap, replay">
         <Mark />
         <span className="brand-name">PathSnap</span>
-        <span className="brand-sub">map matching, replayed</span>
       </a>
-      <nav className="nav" aria-label="Sections">
+      <nav className="nav" aria-label="Sections" data-guide="nav">
         <ul>
           {VIEWS.map((v) => (
             <li key={v}>
@@ -69,6 +69,13 @@ export function Header({ route, theme, onToggleTheme, health }: Props) {
         </ul>
       </nav>
       <StatusDot health={health} current={route.view === 'system'} />
+      <button type="button" className="guide-btn" onClick={onGuide} title="A short tour of the controls (G)">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+          <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M6.2 6.2a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4M8 11.4v.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+        Guide
+      </button>
       <button type="button" className="theme-btn" onClick={onToggleTheme} aria-pressed={theme === 'dark'} aria-label="Night chart theme">
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
           {theme === 'dark' ? (
@@ -80,7 +87,7 @@ export function Header({ route, theme, onToggleTheme, health }: Props) {
             </g>
           )}
         </svg>
-        <span>{theme === 'dark' ? 'Night chart' : 'Day sheet'}</span>
+        <span>{theme === 'dark' ? 'Night' : 'Day'}</span>
       </button>
     </header>
   );

@@ -1,24 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Api } from '../lib/api';
-import { analyseTrip, snapStats } from '../lib/analysis';
-import { DATA_ATTRIBUTION_LINE, DATA_DOI_URL, DATA_LICENCE_URL, REPLAY_LABEL } from '../lib/content';
-import { buildTourSteps } from '../lib/tour';
-import { pickInitialTrip } from '../lib/trips';
+import { analyseTrip, type TripAnalysis } from '../lib/analysis';
+import { GHOST_NOTE, HEADLINE, REPLAY_LABEL, STORY_BUTTON } from '../lib/content';
+import { GUIDE_STEPS } from '../lib/guide';
+import { inspectorIndex, momentFacts, nearbyRoads, nearestInspected, pickBusyFix, roadsFromCands, roadsFromNearby, stepInspected } from '../lib/moment';
+import { beatProgress, BEATS, isLocked, LAST_BEAT, sceneFor } from '../lib/story';
+import { resolveStage, stageRows, storyNumbers, type StageId } from '../lib/stages';
+import { isFirstVisit, readGuide, rememberVisit, writeGuide } from '../lib/storage';
+import { DEFAULT_TRIP, pickInitialTrip } from '../lib/trips';
+import type { DecodedStory, DecodedTrip } from '../lib/types';
 import type { Theme } from '../lib/theme';
 import { useAsync } from '../hooks/useAsync';
 import { useEngine } from '../hooks/useEngine';
+import { useGuide } from '../hooks/useGuide';
+import { useHints } from '../hooks/useHints';
 import { useMedia } from '../hooks/useMedia';
-import { MapStage, type Insets } from '../map/MapStage';
+import { useStory } from '../hooks/useStory';
+import { MapStage, type Insets, type MomentInput } from '../map/MapStage';
 import { DEFAULT_LAYERS, type LayerFlags, type LayerId } from '../map/palette';
-import { DirectionNote, LayerLegend, MapNotes } from '../components/LayerLegend';
-import { MetricsPanel, TripHead } from '../components/MetricsPanel';
-import { Panel } from '../components/Panel';
-import { PlaybackBar } from '../components/PlaybackBar';
-import { HelpPopover } from '../components/HelpPopover';
+import { Guide } from '../components/Guide';
+import { LayerChips } from '../components/LayerChips';
+import { MomentCard } from '../components/MomentCard';
+import { PlayDock } from '../components/PlayDock';
+import { Scoreboard } from '../components/Scoreboard';
+import { StageRail } from '../components/StageRail';
 import { ErrorNotice, LoadingSheet } from '../components/Status';
+import { StoryBar } from '../components/StoryBar';
+import { StoryNumbers } from '../components/StoryNumbers';
 import { SwipeHandle } from '../components/SwipeHandle';
-import { TourCard } from '../components/TourCard';
-import { TripPicker } from '../components/TripPicker';
+import { TripStrip } from '../components/TripStrip';
 
 interface Props {
   api: Api;
@@ -27,140 +37,338 @@ interface Props {
   onTrip: (id: string) => void;
   theme: Theme;
   reducedMotion: boolean;
-  /** play the default trip once when the page first opens (never with reduced motion) */
+  /** first visit: start the story; later visits: play the default trip once. Off in tests unless asked for. */
   autoplay?: boolean;
+  /** the header's Guide button was pressed */
+  guideRequest?: boolean;
+  onGuideHandled?: () => void;
 }
 
-type DockTab = 'trips' | 'layers' | 'numbers';
-const NORTH = (
-  <svg className="north" viewBox="0 0 24 34" width="20" height="28" aria-hidden="true" focusable="false">
-    <path d="M12 2 L19 28 L12 23 L5 28 Z" fill="currentColor" />
-    <path d="M12 2 L12 23 L5 28 Z" fill="var(--panel)" stroke="currentColor" strokeWidth="1" />
-    <text x="12" y="34" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor">
-      N
-    </text>
-  </svg>
-);
-
+type Sheet = 'stages' | 'trips' | 'layers';
 let autoplayed = false; // once per page load, however often the view is opened
+const analysisCache = new WeakMap<object, TripAnalysis>(); // a route (or the trip itself, when it has none) to its analysis
 
-export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay = false }: Props) {
+const STORY_INSETS: Insets = { top: 96, right: 300, bottom: 190, left: 40 };
+const PHONE_INSETS: Insets = { top: 150, right: 12, bottom: 230, left: 12 };
+
+const OFF_ROUTE: Partial<LayerFlags> = { onRoute: false, twin: false, offRoute: false, snap: false };
+
+export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay = false, guideRequest = false, onGuideHandled }: Props) {
   const [retry, setRetry] = useState(0);
   const [flags, setFlags] = useState<LayerFlags>(DEFAULT_LAYERS);
-  const [revealWhole, setRevealWhole] = useState(false);
   const [split, setSplit] = useState<number | null>(null);
-  const [tourAt, setTourAt] = useState<number | null>(null);
-  const [dock, setDock] = useState<DockTab | null>(null);
-  const [stage, setStage] = useState<MapStage | null>(null);
+  const [stageId, setStageId] = useState<StageId>('repair');
+  const [momentFix, setMomentFix] = useState<number | null>(null);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [map, setMap] = useState<MapStage | null>(null);
   const [tilesDown, setTilesDown] = useState(false);
   const [thumbVersion, setThumbVersion] = useState(0);
-  const [creditOpen, setCreditOpen] = useState(false);
+  const [offer, setOffer] = useState(false);
+  const [miss, setMiss] = useState(false);
+  const [storyAsk, setStoryAsk] = useState<{ id: string; story: DecodedStory | null } | null>(null);
   const stageEl = useRef<HTMLDivElement>(null);
   const phone = useMedia('(max-width: 759px)');
 
+  const { runner, state: storyState } = useStory(reducedMotion);
+  const guide = useGuide();
+  const { used, markUsed } = useHints();
+  const locked = isLocked(storyState);
+  const splitNow = locked ? null : split;
+  const beat = storyState.beat;
+  const beatId = BEATS[beat]?.id;
+
+  // ---- data ------------------------------------------------------------------------------------------------------
   const index = useAsync('index', (s) => api.getIndex(s), undefined, retry);
   const selected = index.data ? pickInitialTrip(index.data, tripId) : null;
   const tripState = useAsync(selected, (s) => api.getTrip(selected as string, s), api.cachedTrip, retry);
   const trip = tripState.data;
   const busy = tripState.status === 'loading' && trip !== null;
-  const analysis = useMemo(() => (trip ? analyseTrip(trip) : null), [trip]);
+  const entry = index.data?.trips.find((t) => t.id === trip?.id);
+  const summary = useAsync('summary', (s) => api.getSummary(s), undefined, retry);
+
+  // The optional story file of the open trip. It never blocks anything: a 404 or an old API just means no per-fix flags and no stage routes.
+  const tripKey = trip?.id ?? null;
+  useEffect(() => {
+    if (!tripKey) return;
+    const ctrl = new AbortController();
+    api.getStory(tripKey, ctrl.signal).then(
+      (story) => {
+        if (!ctrl.signal.aborted) setStoryAsk({ id: tripKey, story });
+      },
+      () => undefined,
+    );
+    return () => ctrl.abort();
+  }, [api, tripKey]);
+  const story = trip && storyAsk?.id === trip.id ? storyAsk.story : null;
+
+  // ---- the stage on screen -----------------------------------------------------------------------------------------
+  const effectiveStage: StageId = locked ? 'repair' : stageId;
+  const rows = useMemo(() => (trip ? stageRows(trip, story, entry) : []), [trip, story, entry]);
+  const row = rows.find((r) => r.id === effectiveStage) ?? null;
+  const view = useMemo(() => (trip ? resolveStage(trip, story, effectiveStage) : null), [trip, story, effectiveStage]);
+  const viewTrip = useMemo<DecodedTrip | null>(() => (trip && view ? { ...trip, pred: view.route } : null), [trip, view]);
+  const analysis = useMemo(() => {
+    if (!trip || !view) return null;
+    const key = view.route ?? trip;
+    const hit = analysisCache.get(key);
+    if (hit) return hit;
+    const a = analyseTrip(trip, view.route);
+    analysisCache.set(key, a);
+    return a;
+  }, [trip, view]);
   const engine = useEngine(trip?.gps.time ?? null, trip?.gps.span ?? 0, trip?.id ?? '', reducedMotion);
 
   // ---- map plumbing --------------------------------------------------------------------------------------------
+  const pickRef = useRef<(fix: number | null) => void>(() => undefined);
   const mapRef = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
-    const s = new MapStage(el, { onTilesDown: setTilesDown });
-    setStage(s);
+    const s = new MapStage(el, { onTilesDown: setTilesDown, onPick: (f) => pickRef.current(f) });
+    setMap(s);
     if (import.meta.env.DEV) (window as unknown as { __pathsnapStage?: MapStage }).__pathsnapStage = s;
     return () => {
       s.destroy();
-      setStage(null);
+      setMap(null);
     };
   }, []);
 
-  const steps = useMemo(() => {
-    if (!trip || !analysis) return [];
-    const stats = snapStats(analysis, trip.gps.count);
-    return buildTourSteps(trip, analysis.twinCluster, { snapMedian: stats.median, snapMax: stats.max });
-  }, [trip, analysis]);
-  const step = tourAt !== null ? (steps[tourAt] ?? null) : null;
-  const effectiveFlags = useMemo<LayerFlags>(() => (step ? { ...flags, network: true, gps: true, ...step.flags } : flags), [flags, step]);
-  const effectiveSplit = step ? step.split : split;
-
   const insets = useCallback((): Insets => {
+    if (phone) return PHONE_INSETS;
+    if (locked) return STORY_INSETS;
     const host = stageEl.current;
     const rect = host?.getBoundingClientRect();
-    if (!host || !rect) return { top: 56, right: 24, bottom: 24, left: 24 };
+    if (!host || !rect) return { top: 70, right: 300, bottom: 200, left: 300 };
     const edge = (sel: string, side: 'left' | 'right' | 'bottom'): number => {
       const el = host.querySelector<HTMLElement>(sel);
       if (!el || el.offsetParent === null) return 0;
       const r = el.getBoundingClientRect();
       return side === 'left' ? Math.max(0, r.right - rect.left) : side === 'right' ? Math.max(0, rect.right - r.left) : Math.max(0, rect.bottom - r.top);
     };
-    if (phone) return { top: 56, right: 16, bottom: 24, left: 16 };
-    return {
-      top: 64,
-      left: Math.max(24, edge('.dock-left', 'left') + 16, edge('.tour', 'left') + 16),
-      right: Math.max(24, edge('.dock-right', 'right') + 16),
-      bottom: Math.max(48, edge('.playbar', 'bottom') + 16),
-    };
-  }, [phone]);
+    return { top: 64, left: Math.max(24, edge('.col-left', 'left') + 16), right: Math.max(24, edge('.col-right', 'right') + 16), bottom: Math.max(48, edge('.bottom', 'bottom') + 16) };
+  }, [phone, locked]);
 
-  useEffect(() => {
-    stage?.setReducedMotion(reducedMotion);
-  }, [stage, reducedMotion]);
-  useEffect(() => {
-    stage?.setTheme(theme);
-  }, [stage, theme]);
-  useEffect(() => {
-    stage?.setFlags(effectiveFlags);
-  }, [stage, effectiveFlags]);
-  useEffect(() => {
-    stage?.setRevealWhole(revealWhole || step !== null);
-  }, [stage, revealWhole, step]);
-  useEffect(() => {
-    stage?.bind(engine);
-    return () => stage?.bind(null);
-  }, [stage, engine]);
-  useEffect(() => {
-    if (!stage) return;
-    stage.setTrip(trip, analysis);
-    if (trip) {
-      stage.setInsets(insets());
-      stage.fit(trip.focus, false);
+  // Layers: the visitor's own, except while the story holds the controls (it chooses what each beat shows) and for stages that draw no route.
+  const sceneNow = useMemo(() => sceneFor(beat, 0), [beat]);
+  const effectiveFlags = useMemo<LayerFlags>(() => {
+    if (locked) {
+      const l = sceneNow.layers;
+      return { network: l.network, gps: l.gps, truth: l.truth, onRoute: l.route, offRoute: l.route, twin: l.twin, snap: l.snap };
     }
-    // Only a different trip re-frames the map; `insets` is read at that moment.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, trip, analysis]);
+    return view?.noRoute ? { ...flags, ...OFF_ROUTE } : flags;
+  }, [locked, sceneNow, flags, view]);
+  const ghost = !!view && !view.noRoute && !view.ownRoute && !!view.route && !locked;
 
-  // The tour moves the camera and the spotlight; leaving it puts the dimming away.
+  useEffect(() => void map?.setReducedMotion(reducedMotion), [map, reducedMotion]);
+  useEffect(() => void map?.setTheme(theme), [map, theme]);
+  useEffect(() => void map?.setFlags(effectiveFlags), [map, effectiveFlags]);
+  useEffect(() => void map?.setGhost(ghost), [map, ghost]);
+  useEffect(() => void map?.setPointFlags(view?.code ?? null), [map, view]);
   useEffect(() => {
-    if (!stage) return;
-    if (!step || !trip) {
-      stage.spotlight(null);
+    map?.bind(engine);
+    return () => map?.bind(null);
+  }, [map, engine]);
+  useEffect(() => {
+    map?.setEffects({ maskTwin: locked && sceneNow.maskTwin, emphasizeTwin: locked && sceneNow.focus === 'twin' });
+  }, [map, locked, sceneNow]);
+
+  // A new trip frames the map. A new stage only swaps the route (the camera stays where the visitor put it).
+  const framed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!map) return;
+    map.setTrip(viewTrip, analysis);
+    if (trip && framed.current !== trip.id) {
+      const first = framed.current === null;
+      framed.current = trip.id;
+      map.setInsets(insets());
+      map.fit(trip.focus, !first && !locked);
+    }
+    // `insets` is read at the moment a different trip arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, viewTrip, analysis, trip]);
+
+  useEffect(() => {
+    if (splitNow === null) map?.setSplit(null);
+  }, [map, splitNow]);
+  const onLiveSplit = useCallback((f: number) => map?.setSplit(f), [map]);
+
+  // ---- the moment inspector ------------------------------------------------------------------------------------------
+  const inspected = useMemo(() => (trip ? inspectorIndex(trip, story) : { shown: [] as number[], at: new Map() }), [trip, story]);
+  const buildMoment = useCallback(
+    (fix: number): MomentInput | null => {
+      if (!trip || !analysis) return null;
+      const cands = inspected.at.get(fix);
+      if (cands?.world) return { fix, roads: roadsFromCands(cands), pickHmm: cands.pickHmm, pickClassifier: cands.pickClassifier, showRouteArc: false };
+      return { fix, roads: roadsFromNearby(trip, nearbyRoads(trip, analysis, fix)), pickHmm: null, pickClassifier: null, showRouteArc: true };
+    },
+    [trip, analysis, inspected],
+  );
+  const storyFix = useMemo(() => {
+    if (!trip || !analysis) return -1;
+    // Prefer a fix the story file inspected (real candidates), in the middle of the drive; else the busiest crossing of the sampled map.
+    const mid = inspected.shown.filter((i) => i > trip.gps.count * 0.25 && i < trip.gps.count * 0.7 && inspected.at.get(i)?.world);
+    if (mid.length > 0) {
+      let best = mid[0] as number;
+      let bestN = -1;
+      for (const i of mid) {
+        const c = inspected.at.get(i);
+        const n = c ? c.dist.filter((d: number) => d < 60).length : 0;
+        if (n > bestN) [best, bestN] = [i, n];
+      }
+      return best;
+    }
+    return pickBusyFix(trip, analysis);
+  }, [trip, analysis, inspected]);
+  const shownMoment = locked ? (beatId === 'roads' ? storyFix : null) : momentFix;
+  useEffect(() => {
+    if (!map) return;
+    map.setMoment(shownMoment !== null && shownMoment >= 0 ? buildMoment(shownMoment) : null);
+  }, [map, shownMoment, buildMoment]);
+  const facts = useMemo(() => (trip && analysis && momentFix !== null && !locked ? momentFacts(trip, analysis, momentFix, story, view?.code ?? null) : null), [trip, analysis, momentFix, locked, story, view]);
+
+  const openMoment = useCallback(
+    (fix: number) => {
+      engine.pause();
+      const f = nearestInspected(inspected.shown, fix);
+      setMomentFix(f);
+      markUsed('map');
+      setMiss(false);
+    },
+    [engine, inspected, markUsed],
+  );
+  useEffect(() => {
+    pickRef.current = (fix) => {
+      if (locked || guide.state.open) return;
+      if (fix === null) {
+        setMiss(true);
+        window.setTimeout(() => setMiss(false), 2600);
+        return;
+      }
+      openMoment(fix);
+    };
+  });
+  const stepMoment = useCallback(
+    (delta: number) => {
+      if (momentFix === null || !trip) return;
+      const limit = Math.max(0, Math.min(trip.gps.count, engine.shown) - 1);
+      const next = inspected.shown.length > 0 ? stepInspected(inspected.shown, momentFix, delta) : momentFix + delta;
+      setMomentFix(Math.max(0, Math.min(limit, next)));
+    },
+    [momentFix, trip, engine, inspected],
+  );
+  // Playing again leaves the inspector.
+  useEffect(() => engine.subscribeCoarse(() => engine.getCoarse().playing && setMomentFix(null)), [engine]);
+  const inspectNow = useCallback(() => {
+    if (!trip) return;
+    if (momentFix !== null) return setMomentFix(null);
+    openMoment(Math.max(0, Math.min(trip.gps.count, engine.shown) - 1));
+  }, [trip, momentFix, engine, openMoment]);
+
+  // ---- the story -----------------------------------------------------------------------------------------------------
+  const numbers = useMemo(() => storyNumbers(summary.data), [summary.data]);
+  const cluster = analysis?.twinCluster ?? null;
+  const spanOf = engine.span;
+
+  useEffect(() => {
+    if (!locked || !map || !trip) return;
+    // Every frame of a running beat: put the replay clock where the beat says.
+    return runner.subscribe(() => {
+      const st = runner.current;
+      if (!st.active) return;
+      const scene = sceneFor(st.beat, beatProgress(st));
+      if (scene.clock !== null && BEATS[st.beat]?.id !== 'roads') engine.scrub(scene.clock * spanOf);
+    });
+  }, [runner, locked, map, trip, engine, spanOf]);
+
+  useEffect(() => {
+    // Each beat's camera and clock, applied once when the beat starts.
+    if (!storyState.active || !map || !trip) return;
+    const id = BEATS[beat]?.id;
+    const settled = reducedMotion ? 1 : 0;
+    const scene = sceneFor(beat, settled);
+    map.setInsets(phone ? PHONE_INSETS : beat === LAST_BEAT ? insets() : STORY_INSETS);
+    engine.pause();
+    if (id === 'roads') {
+      engine.seekFix(storyFix + 1);
+      map.focusFix(storyFix, 17);
+    } else if (id === 'twin') {
+      engine.seek(spanOf);
+      map.fit(cluster?.bounds ?? trip.focus, true);
+    } else if (id === 'drive') {
+      map.fit(trip.focus, true);
+      engine.seek(0);
+      if (!reducedMotion) engine.play();
+      else engine.seek(spanOf);
+    } else {
+      map.fit(trip.focus, id !== 'dots');
+      engine.seek(scene.clock !== null ? scene.clock * spanOf : 0);
+    }
+    // The beat is what matters here; the other values are read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storyState.active, beat, map, trip?.id]);
+
+  const startStory = useCallback(() => {
+    if (!trip) return;
+    setStageId('repair');
+    setOffer(false);
+    rememberVisit();
+    if (index.data && trip.id !== DEFAULT_TRIP && index.data.trips.some((t) => t.id === DEFAULT_TRIP)) onTrip(DEFAULT_TRIP);
+    runner.dispatch({ type: 'start' });
+  }, [trip, index.data, onTrip, runner]);
+
+  // The story ends (finished or skipped): remember it, put the controls back, and offer the tour once.
+  const wasActive = useRef(false);
+  const endStory = useRef<(fromLast: boolean) => void>(() => undefined);
+  useEffect(() => {
+    endStory.current = (fromLast) => {
+      rememberVisit({ storyDone: true });
+      if (!readGuide().done) setOffer(true);
+      if (trip && !reducedMotion && !fromLast) {
+        map?.setInsets(insets());
+        map?.fit(trip.focus, true);
+        engine.seek(0);
+        engine.play();
+      }
+    };
+  });
+  useEffect(
+    () =>
+      runner.subscribeCoarse(() => {
+        const st = runner.getCoarse();
+        if (st.active) wasActive.current = true;
+        else if (wasActive.current) {
+          wasActive.current = false;
+          endStory.current(st.beat === LAST_BEAT);
+        }
+      }),
+    [runner],
+  );
+
+  // First visit: the story starts by itself. Later visits: the default trip drives once. Never when a particular trip was asked for.
+  const firstVisit = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!autoplay || autoplayed || !trip || !map || tripId !== null || !index.data) return;
+    autoplayed = true;
+    firstVisit.current = isFirstVisit();
+    if (firstVisit.current) {
+      startStory();
       return;
     }
-    stage.setInsets(insets());
-    stage.fit(step.bounds ?? trip.focus, true);
-    stage.spotlight(step.spotlight ? step.bounds : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, step]);
-
-  const onLiveSplit = useCallback((f: number) => stage?.setSplit(f), [stage]);
-  useEffect(() => {
-    if (effectiveSplit === null) stage?.setSplit(null);
-  }, [stage, effectiveSplit]);
-
-  // First visit: the default trip drives once on its own, unless motion is reduced. Anything the visitor does takes over.
-  useEffect(() => {
-    if (!autoplay || autoplayed || reducedMotion || !trip || !stage || tripId !== null) return;
-    autoplayed = true;
+    if (reducedMotion) return;
     engine.seek(0);
     const id = window.setTimeout(() => engine.play(), 600);
     return () => window.clearTimeout(id);
-  }, [autoplay, reducedMotion, trip, stage, engine, tripId]);
+  }, [autoplay, trip, map, tripId, index.data, reducedMotion, engine, startStory]);
 
-  // Warm the other trips in the background so every thumbnail shows its route. Skipped when the browser asks to save data.
+  // A trip chosen from its card starts driving as soon as it has loaded.
+  const playOnLoad = useRef<string | null>(null);
+  useEffect(() => {
+    if (!trip || playOnLoad.current !== trip.id) return;
+    playOnLoad.current = null;
+    if (reducedMotion) return;
+    engine.seek(0);
+    engine.play();
+  }, [trip, engine, reducedMotion]);
+
+  // Warm the other trips in the background so every card shows its route. Skipped when the browser asks to save data.
   const tripList = index.data?.trips;
   useEffect(() => {
     if (!tripList || !trip) return;
@@ -176,7 +384,7 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
           await api.getTrip(t.id, ctrl.signal);
           if (!cancelled) setThumbVersion((v) => v + 1);
         } catch {
-          /* a thumbnail that does not load is just a frame */
+          /* a card that does not load is just a frame */
         }
         await new Promise((r) => window.setTimeout(r, 120));
       }
@@ -189,22 +397,63 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
     };
   }, [api, tripList, trip]);
 
-  // ---- actions ------------------------------------------------------------------------------------------------
-  const toggleLayer = useCallback((id: LayerId, on: boolean) => setFlags((f) => ({ ...f, [id]: on })), []);
-  const startTour = useCallback(() => {
-    engine.seek(engine.span);
-    setSplit(null);
-    setTourAt(0);
-  }, [engine]);
-  const closeTour = useCallback(() => setTourAt(null), []);
-  const goStep = useCallback(
-    (i: number) => {
-      const next = Math.max(0, Math.min(steps.length - 1, i));
-      setTourAt(next);
-      const d = steps[next]?.dock;
-      if (d && phone) setDock(d);
+  // ---- guide ----------------------------------------------------------------------------------------------------------
+  useEffect(() => {
+    if (!guideRequest || !trip) return;
+    if (storyState.active) runner.dispatch({ type: 'skip' });
+    guide.open(guide.resumeAt());
+    onGuideHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guideRequest, trip]);
+  const onGuideStep = useCallback(
+    (id: (typeof GUIDE_STEPS)[number]['id']) => {
+      const s = GUIDE_STEPS.find((x) => x.id === id);
+      if (phone) setSheet(s?.sheet ?? null);
     },
-    [steps, phone],
+    [phone],
+  );
+  const closeGuide = guide.skip;
+
+  // ---- actions --------------------------------------------------------------------------------------------------------
+  const toggleLayer = useCallback(
+    (id: LayerId, on: boolean) => {
+      setFlags((f) => ({ ...f, [id]: on }));
+      markUsed('layers');
+    },
+    [markUsed],
+  );
+  const pickStage = useCallback(
+    (id: StageId) => {
+      setStageId(id);
+      markUsed('stages');
+      setMomentFix(null);
+      map?.pulseSwap();
+      engine.seek(0);
+      if (!reducedMotion) engine.play();
+      else engine.seek(spanOf);
+    },
+    [map, engine, reducedMotion, markUsed, spanOf],
+  );
+  const pickTrip = useCallback(
+    (id: string) => {
+      markUsed('trips');
+      setMomentFix(null);
+      if (trip && id === trip.id) {
+        engine.seek(0);
+        if (!reducedMotion) engine.play();
+        return;
+      }
+      playOnLoad.current = id;
+      onTrip(id);
+    },
+    [markUsed, onTrip, trip, engine, reducedMotion],
+  );
+  const setSplitOn = useCallback(
+    (on: boolean) => {
+      setSplit(on ? 0.5 : null);
+      if (on) markUsed('split');
+    },
+    [markUsed],
   );
 
   useEffect(() => {
@@ -214,10 +463,18 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || el?.isContentEditable) return;
       if (el?.closest('.leaflet-container') && e.key.startsWith('Arrow')) return; // the focused map pans
-      if (tourAt !== null) {
-        if (e.key === 'Escape') return closeTour();
-        if (e.key === 'ArrowRight') return void (e.preventDefault(), goStep(tourAt + 1));
-        if (e.key === 'ArrowLeft') return void (e.preventDefault(), goStep(tourAt - 1));
+      if (guide.state.open) return; // the guide handles its own keys
+      if (locked) {
+        if (e.key === 'Escape') return void runner.dispatch({ type: 'skip' });
+        if (e.key === 'ArrowRight') return void (e.preventDefault(), runner.dispatch({ type: 'next' }));
+        if (e.key === 'ArrowLeft') return void (e.preventDefault(), runner.dispatch({ type: 'back' }));
+        if (e.key === ' ' && tag !== 'BUTTON' && tag !== 'A') return void (e.preventDefault(), runner.dispatch({ type: 'toggle' }));
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (momentFix !== null) return setMomentFix(null);
+        if (storyState.active) return void runner.dispatch({ type: 'skip' });
+        return;
       }
       if ((e.key === ' ' || e.key === 'Spacebar') && (tag === 'BUTTON' || tag === 'A' || el?.getAttribute('role') === 'slider')) return;
       switch (e.key) {
@@ -226,9 +483,11 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
           engine.toggle();
           break;
         case 'ArrowRight':
+          if (momentFix !== null) return void (e.preventDefault(), stepMoment(1));
           engine.step(e.shiftKey ? 10 : 1);
           break;
         case 'ArrowLeft':
+          if (momentFix !== null) return void (e.preventDefault(), stepMoment(-1));
           engine.step(e.shiftKey ? -10 : -1);
           break;
         case 'Home':
@@ -243,104 +502,177 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
         case '4':
           engine.setSpeed(([0.5, 1, 2, 4] as const)[Number(e.key) - 1] as 0.5 | 1 | 2 | 4);
           break;
+        case 'i':
+        case 'I':
+          inspectNow();
+          break;
         case 's':
         case 'S':
           if (trip?.pred) toggleLayer('snap', !flags.snap);
           break;
         case 'b':
         case 'B':
-          if (trip?.pred) setSplit((v) => (v === null ? 0.5 : null));
+          if (trip?.pred) setSplitOn(split === null);
           break;
-        case 't':
-        case 'T':
-          if (tourAt === null) startTour();
-          else closeTour();
+        case 'g':
+        case 'G':
+          guide.open(guide.resumeAt());
           break;
         default:
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, tourAt, goStep, trip, flags.snap, toggleLayer, startTour, closeTour]);
+  }, [engine, locked, runner, storyState.active, guide, momentFix, stepMoment, inspectNow, trip, flags.snap, toggleLayer, setSplitOn, split]);
 
+  // ---- render ---------------------------------------------------------------------------------------------------------
   const failed = index.status === 'error' && !index.data;
   const tripFailed = tripState.status === 'error';
   const loadingFirst = (index.status === 'loading' || (tripState.status === 'loading' && !trip)) && !failed;
-  const tabs: { id: DockTab; label: string }[] = [
-    { id: 'trips', label: 'Trips' },
-    { id: 'layers', label: 'Layers' },
-    { id: 'numbers', label: 'Numbers' },
-  ];
   const canSplit = !!trip?.pred;
-
+  const hintsOn = !locked && !guide.state.open;
   const label = trip
     ? `Map of trip ${trip.id}: ${trip.gps.count.toLocaleString('en-US')} GPS points, ${trip.truth.count.toLocaleString('en-US')} reference arcs${trip.pred ? `, ${trip.pred.count.toLocaleString('en-US')} PathSnap arcs` : ', no PathSnap route'}. Arrow keys pan the map, plus and minus zoom.`
     : 'Trip map. Arrow keys pan the map, plus and minus zoom.';
 
+  const rail = trip && <StageRail rows={rows} active={effectiveStage} onPick={pickStage} hint={hintsOn && !used.has('stages')} />;
+  const chips = <LayerChips trip={trip} flags={effectiveFlags} onToggle={toggleLayer} hint={hintsOn && !used.has('layers')} />;
+  const strip = index.data && selected && (
+    <TripStrip trips={index.data.trips} value={selected} onPick={pickTrip} getTrip={api.cachedTrip} version={thumbVersion} hint={hintsOn && !used.has('trips')} />
+  );
+  const dock = trip && (
+    <PlayDock
+      engine={engine}
+      count={trip.gps.count}
+      canSplit={canSplit}
+      split={split !== null}
+      onSplit={setSplitOn}
+      onInspect={inspectNow}
+      inspecting={momentFix !== null}
+      hints={{ split: hintsOn && !used.has('split'), map: hintsOn && !used.has('map') }}
+    />
+  );
+
   return (
-    <div className="stage" ref={stageEl} data-phone={phone || undefined} data-busy={busy || undefined} data-tour={tourAt !== null || undefined}>
-      <div className="map-area">
+    <div className="stage" ref={stageEl} data-phone={phone || undefined} data-busy={busy || undefined} data-story={locked || undefined} data-view={splitNow !== null ? 'split' : 'replay'}>
+      <div className="map-area" data-guide="map">
         <div ref={mapRef} className="map" role="region" aria-label={label} />
-        {effectiveSplit !== null && canSplit && (
-          <SwipeHandle
-            key={step ? `tour-${step.id}` : 'free'}
-            value={effectiveSplit}
-            onLive={onLiveSplit}
-            onCommit={(f) => (step ? undefined : setSplit(f))}
+        {splitNow !== null && canSplit && <SwipeHandle key="free" value={splitNow} onLive={onLiveSplit} onCommit={(f) => setSplit(f)} />}
+      </div>
+
+      <div className="hud">
+        <div className="col col-left">
+          {!locked && (
+            <div className="lead">
+              <h1>{HEADLINE}</h1>
+              {!storyState.active && (
+                <button type="button" className="story-start" onClick={startStory} disabled={!trip}>
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                    <path d="M4 2l10 6-10 6z" fill="currentColor" />
+                  </svg>
+                  {STORY_BUTTON}
+                </button>
+              )}
+            </div>
+          )}
+          {locked && beatId === 'numbers' && <StoryNumbers numbers={numbers} step={sceneNow.stageStep ?? 0} p={beatProgress(storyState)} reduced={reducedMotion} />}
+          {!locked && !phone && rail}
+          {!locked && !phone && chips}
+        </div>
+
+        <div className="col col-right">
+          {trip && analysis && view && (
+            <Scoreboard trip={viewTrip as DecodedTrip} analysis={analysis} engine={engine} stage={row} stageHasRoute={view.ownRoute && !view.noRoute} code={view.code} running={view.running} reducedMotion={reducedMotion} />
+          )}
+          {facts && !phone && <MomentCard facts={facts} onStep={stepMoment} onClose={() => setMomentFix(null)} />}
+        </div>
+        {facts && phone && (
+          <div className="moment-phone">
+            <MomentCard facts={facts} onStep={stepMoment} onClose={() => setMomentFix(null)} />
+          </div>
+        )}
+
+        {storyState.active && (
+          <StoryBar
+            state={storyState}
+            reduced={reducedMotion}
+            onBack={() => runner.dispatch({ type: 'back' })}
+            onNext={() => runner.dispatch({ type: 'next' })}
+            onToggle={() => runner.dispatch({ type: 'toggle' })}
+            onSkip={() => runner.dispatch({ type: 'skip' })}
+            onGoto={(b) => runner.dispatch({ type: 'goto', beat: b })}
+            onGuide={() => {
+              runner.dispatch({ type: 'skip' });
+              guide.open(0);
+            }}
           />
         )}
 
-        <div className="toolbar" role="toolbar" aria-label="Map tools">
-          <button type="button" className="tool tool-tour" onClick={tourAt === null ? startTour : closeTour} aria-pressed={tourAt !== null} disabled={!trip}>
-            {tourAt === null ? 'Guided tour' : 'Leave tour'}
-          </button>
-          <button
-            type="button"
-            className="tool"
-            aria-pressed={effectiveSplit !== null}
-            disabled={!canSplit || step !== null}
-            title={canSplit ? undefined : 'This trip has no PathSnap route to compare'}
-            onClick={() => setSplit((v) => (v === null ? 0.5 : null))}
-          >
-            Before and after
-          </button>
-          <span className="tool-group">
-            <button type="button" className="tool tool-square" aria-label="Zoom in" onClick={() => stage?.zoomBy(1)}>
-              +
-            </button>
-            <button type="button" className="tool tool-square" aria-label="Zoom out" onClick={() => stage?.zoomBy(-1)}>
-              &minus;
-            </button>
-          </span>
-          <HelpPopover />
-          <div className="credit">
-            <button type="button" className="tool" aria-expanded={creditOpen} onClick={() => setCreditOpen((o) => !o)}>
-              Data credit
-            </button>
-            {creditOpen && (
-              <p className="credit-pop">
-                {DATA_ATTRIBUTION_LINE} <a href={DATA_DOI_URL}>Dataset record</a>, <a href={DATA_LICENCE_URL}>licence text</a>.
-              </p>
-            )}
+        {!locked && (
+          <div className="bottom">
+            <div className="toasts">
+              {offer && !guide.state.open && (
+                <p className="toast" role="status">
+                  <span>New here? Take the {GUIDE_STEPS.length}-step tour.</span>
+                  <button type="button" onClick={() => (setOffer(false), guide.open(0))}>
+                    Show me
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={() => {
+                      setOffer(false);
+                      writeGuide({ done: true, at: 0 });
+                    }}
+                  >
+                    Not now
+                  </button>
+                </p>
+              )}
+              {!offer && hintsOn && !used.has('map') && trip && (
+                <p className="toast toast-try" role="status">
+                  <span className="try-tag">Try this</span>
+                  <span>{miss ? 'No dot there. Click closer to one.' : 'Click any dot on the map.'}</span>
+                </p>
+              )}
+              {used.has('map') && miss && (
+                <p className="toast toast-try" role="status">
+                  <span>No dot there. Click closer to one.</span>
+                </p>
+              )}
+              {ghost && (
+                <p className="toast toast-note" role="status">
+                  {GHOST_NOTE}
+                </p>
+              )}
+            </div>
+            {!phone && strip}
+            {dock}
           </div>
-        </div>
+        )}
+
+        {!locked && phone && (
+          <div className="sheet-wrap" data-open={sheet ?? undefined}>
+            <div className="tabs" role="tablist" aria-label="Panels">
+              {(['stages', 'trips', 'layers'] as const).map((t) => (
+                <button key={t} type="button" role="tab" aria-selected={sheet === t} onClick={() => setSheet((s) => (s === t ? null : t))}>
+                  {t === 'stages' ? 'Stages' : t === 'trips' ? 'Trips' : 'Layers'}
+                </button>
+              ))}
+            </div>
+            <div className="sheet" hidden={sheet === null && !guide.state.open}>
+              <div className="sheet-in" data-tab={sheet ?? ''}>
+                {sheet === 'stages' && rail}
+                {sheet === 'trips' && strip}
+                {sheet === 'layers' && chips}
+              </div>
+            </div>
+          </div>
+        )}
 
         <p className="stamp" role="note">
           {REPLAY_LABEL}
         </p>
-
-        {tourAt !== null && <TourCard steps={steps} index={tourAt} onIndex={goStep} onClose={closeTour} />}
-
-        {loadingFirst && <LoadingSheet label="Loading the first trip" />}
-        {(failed || tripFailed) && (
-          <div className={`stage-cover${trip && !failed ? ' is-banner' : ''}`}>
-            <ErrorNotice
-              title={failed ? 'The trip list could not be loaded' : `Trip ${selected ?? ''} could not be loaded`}
-              detail={(failed ? index.error : tripState.error)?.message}
-              onRetry={() => setRetry((n) => n + 1)}
-            />
-          </div>
-        )}
         {tilesDown && (
           <p className="map-note" role="status">
             Basemap tiles could not load. The GPS points and routes are still drawn in the right place.
@@ -351,60 +683,19 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
             Loading trip
           </p>
         )}
-      </div>
-
-      {trip && analysis ? <PlaybackBar trip={trip} analysis={analysis} engine={engine} /> : <div className="playbar playbar-empty" aria-hidden="true" />}
-
-      <div className="docks" data-dock={dock ?? ''}>
-        {phone && (
-          <div className="dock-tabs" role="tablist" aria-label="Panels">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={dock === t.id}
-                onClick={() => setDock((d) => (d === t.id ? null : t.id))}
-              >
-                {t.label}
-              </button>
-            ))}
+        {loadingFirst && <LoadingSheet label="Loading the first trip" />}
+        {(failed || tripFailed) && (
+          <div className={`stage-cover${trip && !failed ? ' is-banner' : ''}`}>
+            <ErrorNotice
+              title={failed ? 'The trip list could not be loaded' : `Trip ${selected ?? ''} could not be loaded`}
+              detail={(failed ? index.error : tripState.error)?.message}
+              onRetry={() => setRetry((n) => n + 1)}
+            />
           </div>
         )}
-        <div className="dock dock-left">
-          <Panel title="Trips" className="panel-trips" active={dock === 'trips'} meta={index.data ? `${index.data.trips.length}` : undefined}>
-            {index.data && selected ? (
-              <TripPicker trips={index.data.trips} value={selected} onChange={onTrip} getTrip={api.cachedTrip} version={thumbVersion} />
-            ) : (
-              <p className="panel-empty">{failed ? 'The trip list is not available.' : 'Loading trips'}</p>
-            )}
-          </Panel>
-          <Panel title="Layers" className="panel-layers" active={dock === 'layers'} defaultOpen={!phone}>
-            <LayerLegend trip={trip} flags={effectiveFlags} onToggle={toggleLayer} />
-            <label className="opt">
-              <input type="checkbox" checked={revealWhole} onChange={(e) => setRevealWhole(e.target.checked)} disabled={!trip?.pred} />
-              <span>
-                Show the whole PathSnap route
-                <small>Otherwise it is drawn up to the vehicle. That is a drawing of a saved result, not live matching.</small>
-              </span>
-            </label>
-          </Panel>
-        </div>
-        <div className="dock dock-right">
-          <Panel title="Title block" className="panel-numbers" active={dock === 'numbers'} meta={NORTH}>
-            {trip ? (
-              <>
-                <TripHead trip={trip} />
-                <DirectionNote trip={trip} />
-                <MetricsPanel trip={trip} />
-                <MapNotes trip={trip} />
-              </>
-            ) : (
-              <p className="panel-empty">Numbers appear when a trip has loaded.</p>
-            )}
-          </Panel>
-        </div>
       </div>
+
+      <Guide state={guide.state} onNext={guide.next} onBack={guide.back} onSkip={closeGuide} onPause={guide.pause} onStep={onGuideStep} />
     </div>
   );
 }
