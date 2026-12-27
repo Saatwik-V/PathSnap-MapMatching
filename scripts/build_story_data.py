@@ -31,6 +31,7 @@ Needs numpy, pandas, scikit-learn, scipy and networkx (all in requirements.txt).
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -228,12 +229,11 @@ def check_candidates_against_raw(tid: str, trip: pd.DataFrame, root: Path) -> tu
     nx_, ny_ = nodes["lon"].to_numpy() * lon_m, nodes["lat"].to_numpy() * lat_m
     mid = np.column_stack([(nx_[arcs["u"]] + nx_[arcs["v"]]) * 0.5, (ny_[arcs["u"]] + ny_[arcs["v"]]) * 0.5])
     pts = np.column_stack([track["lon"].to_numpy() * lon_m, track["lat"].to_numpy() * lat_m])
-    nearest_d, _ = cKDTree(mid).query(pts, k=K)
+    nearest_d, first = cKDTree(mid).query(pts, k=K)  # exactly the query candidate_gen makes
     ids = trip.sort_values(["obs_idx", "candidate_rank"])["candidate_arc_id"].to_numpy().reshape(n_obs, K)
     saved_d = np.sort(np.hypot(*(mid[ids] - pts[:, None, :]).transpose(2, 0, 1)), axis=1)
     if not np.allclose(saved_d, nearest_d, atol=1e-6):
         raise Discrepancy(f"{tid}: the saved candidates are not the 10 nearest arc midpoints on the raw files")
-    first = gen[gen["candidate_rank"] < K].sort_values(["obs_idx", "candidate_rank"])["candidate_arc_id"].to_numpy().reshape(n_obs, K)
     info = {
         "n_obs": n_obs,
         "same_order": int((first == ids).all(axis=1).sum()),
@@ -508,10 +508,16 @@ def build_story_trip(tid: str, trip: pd.DataFrame, hv: dict, da: dict, root: Pat
     return out
 
 
-def inputs(only: list[str] | None = None) -> tuple[dict, dict, pd.DataFrame]:
+@functools.cache
+def _scored_features() -> pd.DataFrame:
+    return score_test_features()
+
+
+def inputs() -> tuple[dict, dict, pd.DataFrame]:
+    """Saved per-trip numbers (hmm_vs_classifier_studenttest.csv, direction_error_analysis.csv) and the scored candidate table (read only)."""
     hv = {r["trip_id"]: r for r in read_csv("hmm_vs_classifier_studenttest.csv")}
     da = {r["trip_id"]: r for r in read_csv("direction_error_analysis.csv") if r["partition"] == "student_test"}
-    return hv, da, score_test_features()
+    return hv, da, _scored_features()
 
 
 def check_mean(docs: list[dict]) -> None:
