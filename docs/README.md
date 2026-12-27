@@ -11,6 +11,7 @@ Read in this order. Everything is written for someone who has not seen the proje
 | 04 | [04-design-decisions.md](04-design-decisions.md) | decisions, alternatives, trade-offs, known limitations |
 | 05 | [05-interview-guide.md](05-interview-guide.md) | 60-second and 5-minute pitch, 30+ Q&A, glossary |
 | 06 | [06-methodology-audit.md](06-methodology-audit.md) | leakage and methodology audit: what is solid, what is weak, what could not be verified |
+| 07 | [07-replay-data.md](07-replay-data.md) | replay data extracted from the saved results for the public demo: what, how verified, what is missing |
 | - | [results/](results/) | machine-generated evidence: headline-number check, test run, sanity-break run, reproduce-small output |
 | - | [demo/](demo/) | the offline trip viewer (HTML) and its screenshot |
 
