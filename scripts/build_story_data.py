@@ -521,10 +521,9 @@ def build_all() -> dict[str, str]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build the story data (per-stage per-fix results and decision inspector).")
-    ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--check", action="store_true", help="do not write; exit 1 if the files on disk differ from a fresh build")
     args = ap.parse_args(argv)
-    out = Path(args.out)
+    out = OUT  # fixed location inside the repository: no user-supplied path reaches the file system
     try:
         files = build_all()
     except Discrepancy as e:
