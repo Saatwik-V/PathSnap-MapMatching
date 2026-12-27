@@ -60,4 +60,4 @@ See [06-methodology-audit.md](06-methodology-audit.md).
 
 ## Data source
 
-The repository does not name the public origin or licence of the course dataset (see [00-gap-analysis.md](00-gap-analysis.md), G4). `web/api/data/ATTRIBUTION.md` says so and is marked TO CONFIRM.
+The repository itself never named the public origin of the course dataset (see [00-gap-analysis.md](00-gap-analysis.md), G4). The author says the whole class received the same material with no licence file or restrictions, and the four-file trip layout (`.track`, `.nodes`, `.arcs`, `.route`) matches the public Kubicka et al. map-matching dataset (Zenodo, DOI 10.5281/zenodo.57731, CC BY-SA 4.0). That is an inference, not something the course staff confirmed. `web/api/data/ATTRIBUTION.md` records the basis, what was changed, and that the replay files are shared under CC BY-SA 4.0.

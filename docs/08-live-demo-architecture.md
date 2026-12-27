@@ -29,8 +29,8 @@ unknown but well-formed id is 404. Data responses carry an `ETag` (a hash of the
 
 ## Why replay, and what that honestly means
 
-The model needs the raw tracks and full road networks of the UE24CS352A course dataset. That dataset is not in this repository and I do not know that I may redistribute it
-(see [`web/api/data/ATTRIBUTION.md`](../web/api/data/ATTRIBUTION.md), which is marked **TO CONFIRM** and which I have not filled in). So a public site cannot take a new trip and
+The model needs the raw tracks and full road networks of the UE24CS352A course dataset. That dataset is not in this repository, and I have not confirmed with the course staff that I may redistribute it. It appears to be the public Kubicka et al. dataset (CC BY-SA 4.0), which does allow adapted copies with credit and the same licence, so the replay files carry that credit and licence
+(see [`web/api/data/ATTRIBUTION.md`](../web/api/data/ATTRIBUTION.md) for the basis and what is still an inference). So a public site cannot take a new trip and
 route it. What it can do is replay results that are already saved in this repository from the real pipeline.
 
 That has consequences I do not want to hide:

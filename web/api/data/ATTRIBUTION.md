@@ -1,34 +1,46 @@
 # Data attribution
 
-**Status: TO CONFIRM.** The data source and its licence are not established by this repository. Do not publish a
-source name or licence on the live site until they are confirmed.
+**Status: inferred by the author, not confirmed by course staff.** The author (Saatwik V) says the course gave the whole
+class one hackathon problem statement and the dataset folder, with no readme or licence file and no stated restrictions.
+This file records what that rests on, so nobody has to guess.
 
-## What this repository's own documents say
+## Source
 
-* The GPS tracks, road networks and reference routes come from the **UE24CS352A Machine Learning Hackathon course
-  dataset** at PES University (`README.md`: "The dataset is course material from UE24CS352A.").
-* The course dataset "keeps its own terms" (`README.md`, Licence section) and is not part of the repository.
-* `docs/00-gap-analysis.md` (G4) states that the dataset's public source is **not known** to the project author.
-* The repository's MIT licence (`LICENSE`) covers the code. It does not say anything about the dataset.
-* `results/data_quality_notes.md` describes the file formats (`.track`, `.nodes`, `.arcs`, `.route`) and the geographic
-  spread (many countries) but names no origin or licence.
+The trip data (GPS tracks, road networks, reference routes) appears to come from the public map-matching dataset:
 
-## What this data is, and is not
+> Kubicka, M., Cela, A., Moulin, P., Mounier, H., Niculescu, S. I. *Dataset for testing and training map-matching
+> methods.* Zenodo, 2016. DOI 10.5281/zenodo.57731. Licence: **Creative Commons Attribution-ShareAlike 4.0
+> International (CC BY-SA 4.0)**. Related paper: Kubicka, Cela, Moulin, Mounier, Niculescu, *Dataset for testing and
+> training of map-matching algorithms*, IEEE Intelligent Vehicles Symposium 2015, pp. 1088-1093.
 
-The files in this folder are derived from the committed Folium map exports in `results/maps/` and the result CSVs in
-`results/`. They contain GPS points (a subsample), road-network arcs (a clipped, possibly sampled subset), the
-reference route and PathSnap's predicted route for 10 student-test trips and 1 training trip. No other data is included.
-Nothing was copied from any other project or website.
+Basis for this inference (none of it is proof):
 
-## To do before publishing
+* Each course trip folder holds four files per trip: `.track`, `.nodes`, `.arcs` and `.route` (checked on trip 00000002).
+* The data spans many countries, which matches a world-wide dataset.
+* The Zenodo record exists, is open, and carries the licence above (read on the record page on 2026-12-27). The file
+  list inside its zip could not be inspected from here, so the match of file names to the zip was not checked.
+* The author and a teammate both received the same material in the same course hackathon.
 
-1. Ask the course staff (or check the original course handout) where the dataset comes from and under what licence
-   it may be redistributed. The road networks and tracks may originate from a third-party public dataset with its own
-   attribution or share-alike terms.
-2. Once confirmed, replace this section with the exact citation and licence text, and add the same credit to the site footer.
-3. If redistribution is not permitted, the trip files in this folder must be removed from the public deployment.
+If the course staff say the data came from somewhere else, or may not be redistributed, remove `web/api/data/trips/`
+from the public deployment and correct this file.
+
+## What was changed (CC BY-SA asks for this to be stated)
+
+The files in this folder are **adapted** from the original data and from this project's own saved results:
+
+* GPS points are a subsample (every n-th point, n from 1 to 7).
+* Road-network arcs are clipped to the route's bounding box plus a margin, and for 8 of the 10 test trips and the training
+  trip they are a random sample capped at 4000 arcs (`network.sampled`).
+* Coordinates are rounded to 6 decimals and stored in a column format.
+* The predicted route and all metrics are this project's own output, not part of the original dataset.
+
+## Licence of these files
+
+Under the share-alike term, the data files in `web/api/data/` (the `trips/` folder, `index.json` and `summary.json`)
+are offered under **CC BY-SA 4.0**, with credit to the authors above. The project's code stays under the MIT licence
+(`LICENSE`).
 
 ## Map tiles
 
-The replay viewer draws its own geometry. If a frontend adds tiles from OpenStreetMap or another provider, that provider's
-attribution must be shown (OpenStreetMap: "(c) OpenStreetMap contributors"). That requirement is separate from the dataset.
+The viewer draws OpenStreetMap raster tiles. Their credit, "(c) OpenStreetMap contributors", is shown on the map. That
+requirement is separate from the dataset.
