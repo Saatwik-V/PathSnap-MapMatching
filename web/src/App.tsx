@@ -1,114 +1,76 @@
-import { useCallback, useMemo, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
 import { createApi, type Api } from './lib/api';
-import { REPLAY_LABEL } from './lib/content';
-import { useAsync } from './hooks/useAsync';
-import { useHashTrip } from './hooks/useHashTrip';
+import { VIEW_TITLES } from './lib/router';
+import { useRoute } from './hooks/useRoute';
 import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion';
-import { useReplay } from './hooks/useReplay';
+import { useTheme } from './hooks/useTheme';
 import { Footer } from './components/Footer';
-import { LayerLegend } from './components/LayerLegend';
-import { ReplayBar } from './components/ReplayBar';
-import { SidePanel, type Tab } from './components/SidePanel';
-import { ErrorNotice, LoadingSheet } from './components/Status';
-import { TripSelector } from './components/TripSelector';
-import { MapView } from './map/MapView';
-import { DEFAULT_LAYERS, type LayerFlags, type LayerId } from './map/palette';
-import { pickInitialTrip } from './lib/trips';
+import { Header } from './components/Header';
+import { LoadingSheet } from './components/Status';
+import { ReplayView } from './views/ReplayView';
 
-const NO_TIMES = new Float64Array(0);
+// Everything but the replay loads on demand, so the first screen carries only the map code.
+const CompareView = lazy(() => import('./views/CompareView'));
+const MethodView = lazy(() => import('./views/MethodView'));
+const HowView = lazy(() => import('./views/HowView'));
 
-export default function App({ api: apiProp }: { api?: Api }) {
+class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('view failed', error, info.componentStack);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="page">
+        <div className="notice" role="alert">
+          <h2>This section could not be loaded</h2>
+          <p>The code for it did not arrive, or it failed to start. Reload the page to try again; the replay still works.</p>
+        </div>
+      </div>
+    );
+  }
+}
+
+export default function App({ api: apiProp, autoplay = false }: { api?: Api; autoplay?: boolean }) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
-  const [hashId, setHashId] = useHashTrip();
-  const [retry, setRetry] = useState(0);
-  const [summaryRetry, setSummaryRetry] = useState(0);
-  const [tab, setTab] = useState<Tab>('trip');
-  const [summaryWanted, setSummaryWanted] = useState(false);
-  const [flags, setFlags] = useState<LayerFlags>(DEFAULT_LAYERS);
+  const [route, go] = useRoute();
+  const [theme, toggleTheme] = useTheme();
   const reduced = usePrefersReducedMotion();
+  const main = useRef<HTMLElement>(null);
+  const first = useRef(true);
 
-  const index = useAsync('index', (s) => api.getIndex(s), undefined, retry);
-  const selected = index.data ? pickInitialTrip(index.data, hashId) : null;
-  const tripState = useAsync(selected, (s) => api.getTrip(selected as string, s), api.cachedTrip, retry);
-  const summary = useAsync(summaryWanted ? 'summary' : null, (s) => api.getSummary(s), undefined, summaryRetry);
-
-  const trip = tripState.data;
-  const busy = tripState.status === 'loading' && trip !== null;
-  const replay = useReplay(trip?.gps.time ?? NO_TIMES, trip?.gps.span ?? 0, trip?.id ?? '', reduced);
-
-  const toggle = useCallback((id: LayerId, on: boolean) => setFlags((f) => ({ ...f, [id]: on })), []);
-  const onTab = useCallback((t: Tab) => {
-    setTab(t);
-    if (t === 'summary') setSummaryWanted(true);
-  }, []);
-  const openTrip = useCallback(
-    (id: string) => {
-      setHashId(id);
-      setTab('trip');
-    },
-    [setHashId],
-  );
-
-  const failed = index.status === 'error' && !index.data;
-  const tripFailed = tripState.status === 'error';
+  // A new section gets its own title and the focus, so a keyboard or screen-reader user starts at the top of it.
+  useEffect(() => {
+    document.title = route.view === 'replay' ? 'PathSnap replay: noisy GPS in, road sequence out' : `${VIEW_TITLES[route.view]} | PathSnap`;
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    main.current?.focus({ preventScroll: true });
+    window.scrollTo?.(0, 0);
+  }, [route.view]);
 
   return (
-    <div className="sheet">
-      <a className="skip" href="#panel">
-        Skip to the results
+    <div className="app" data-view={route.view}>
+      <a className="skip" href="#main" onClick={(e) => (e.preventDefault(), main.current?.focus())}>
+        Skip to the content
       </a>
-      <header className="masthead">
-        <div className="brand">
-          <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false">
-            <path d="M4 24 L12 16 L18 20 L28 8" fill="none" stroke="#0072b2" strokeOpacity=".4" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M4 24 L12 16 L18 20 L28 8" fill="none" stroke="#0b3a5e" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-            <g fill="#f0e442" stroke="#17232d">
-              <circle cx="5" cy="21" r="2.3" />
-              <circle cx="13" cy="19" r="2.3" />
-              <circle cx="17" cy="17" r="2.3" />
-              <circle cx="27" cy="11" r="2.3" />
-            </g>
-          </svg>
-          <div>
-            <h1>PathSnap</h1>
-            <p>Map matching, replayed</p>
-          </div>
-        </div>
-        {index.data && selected && <TripSelector trips={index.data.trips} value={selected} onChange={setHashId} />}
-        <p className="stamp">{REPLAY_LABEL}</p>
-      </header>
-      <p className="reading">
-        Yellow dots are raw GPS readings. The blue band is the true route. The line on it is the road sequence PathSnap matched, orange where it chose the
-        opposite side of the street.
-      </p>
-
-      <main className="workspace">
-        <div className="plot">
-          <div className="stage">
-            <MapView trip={trip} flags={flags} shown={replay.shown} busy={busy} />
-            {(index.status === 'loading' || (tripState.status === 'loading' && !trip)) && !failed && <LoadingSheet label="Loading the first trip" />}
-            {(failed || tripFailed) && (
-              <div className={`stage-cover${trip && !failed ? ' is-banner' : ''}`}>
-                <ErrorNotice
-                  title={failed ? 'The trip list could not be loaded' : `Trip ${selected ?? ''} could not be loaded`}
-                  detail={(failed ? index.error : tripState.error)?.message}
-                  onRetry={() => setRetry((n) => n + 1)}
-                />
-              </div>
-            )}
-            <LayerLegend trip={trip} flags={flags} onToggle={toggle} />
-          </div>
-          {trip ? <ReplayBar gps={trip.gps} replay={replay} /> : <div className="replay replay-empty" aria-hidden="true" />}
-        </div>
-        <SidePanel
-          tab={tab}
-          onTab={onTab}
-          trip={trip}
-          busy={busy}
-          summary={summary}
-          onRetrySummary={() => setSummaryRetry((n) => n + 1)}
-          onOpenTrip={openTrip}
-        />
+      <Header route={route} theme={theme} onToggleTheme={toggleTheme} />
+      <main id="main" ref={main} tabIndex={-1} className="main">
+        {route.view === 'replay' && (
+          <ReplayView api={api} tripId={route.trip} onTrip={(id) => go({ view: 'replay', trip: id })} theme={theme} reducedMotion={reduced} autoplay={autoplay} />
+        )}
+        <Boundary>
+          <Suspense fallback={<LoadingSheet label="Loading" />}>
+            {route.view === 'compare' && <CompareView api={api} onOpenTrip={(id) => go({ view: 'replay', trip: id })} />}
+            {route.view === 'method' && <MethodView api={api} />}
+            {route.view === 'how' && <HowView theme={theme} />}
+          </Suspense>
+        </Boundary>
       </main>
       <Footer />
     </div>

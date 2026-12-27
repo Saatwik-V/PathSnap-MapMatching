@@ -125,6 +125,9 @@ function decodeGps(raw: unknown): DecodedGps {
     wx[i] = worldX(lon[i] as number);
     wy[i] = worldY(lat[i] as number);
   }
+  const speedRaw = raw.speed_mps;
+  const speed =
+    Array.isArray(speedRaw) && speedRaw.length === n && speedRaw.every((v) => isNum(v) && v >= 0) ? Float64Array.from(speedRaw as number[]) : null;
   const range = raw.n_total_range;
   const nTotalRange =
     Array.isArray(range) && range.length === 2 && isNum(range[0]) && isNum(range[1]) ? ([range[0], range[1]] as [number, number]) : null;
@@ -135,6 +138,7 @@ function decodeGps(raw: unknown): DecodedGps {
     worldX: wx,
     worldY: wy,
     time: rel,
+    speed,
     timeSource,
     span: n > 0 ? (rel[n - 1] as number) : 0,
     step: isNum(raw.step) ? raw.step : null,

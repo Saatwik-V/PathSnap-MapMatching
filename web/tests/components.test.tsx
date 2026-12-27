@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MetricsPanel, TripHead } from '../src/components/MetricsPanel';
 import { LayerLegend } from '../src/components/LayerLegend';
 import { PipelineChart } from '../src/components/PipelineChart';
-import { SummaryPanel } from '../src/components/SummaryPanel';
-import { TripSelector } from '../src/components/TripSelector';
+import { TripPicker } from '../src/components/TripPicker';
 import { decodeTrip } from '../src/lib/decode';
 import { decodeSummary } from '../src/lib/summary';
 import { optionText } from '../src/lib/trips';
@@ -24,36 +23,39 @@ const entry = (over: Partial<TripIndexEntry> = {}): TripIndexEntry => ({
 });
 const training: TripIndexEntry = { id: '00000061', partition: 'training', counts_towards_accuracy_claims: false, has_prediction: false, n_points: null };
 
-describe('TripSelector', () => {
+describe('TripPicker', () => {
   const trips = [entry(), entry({ id: '00000052', n_points: 262, hmm_accuracy: 0.9733 }), training];
+  const decoded = new Map([['00000052', decodeTrip(readData('trips/00000052.json'))]]);
+  const get = (id: string) => decoded.get(id);
 
-  it('is a labelled native select with the training trip in its own group', () => {
-    render(<TripSelector trips={trips} value="00000007" onChange={() => {}} />);
-    const select = screen.getByRole('combobox', { name: 'Trip' });
-    expect(select).toHaveValue('00000007');
-    expect(within(select).getByRole('group', { name: /^Student-test trips/ })).toBeInTheDocument();
-    expect(within(select).getByRole('group', { name: /^Training example/ })).toBeInTheDocument();
+  it('lists the training trip in its own group, with no accuracy figure', () => {
+    render(<TripPicker trips={trips} value="00000007" onChange={() => {}} getTrip={get} version={0} />);
+    expect(screen.getByRole('heading', { name: /^Student-test trips/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Training example/ })).toBeInTheDocument();
+    const row = screen.getByRole('button', { name: /00000061/ });
+    expect(row).toHaveTextContent('training example, not counted');
+    expect(row.textContent).not.toMatch(/%/);
+    expect(screen.getByRole('button', { name: /00000007/ })).toHaveTextContent('93.9% strict accuracy');
   });
-  it('shows no accuracy for the training trip', () => {
-    expect(optionText(training)).toBe('00000061 (training example, not counted in accuracy)');
-    expect(optionText(training)).not.toMatch(/%/);
-    expect(optionText(entry())).toBe('00000007 (1,354 points, 93.9% strict accuracy)');
+  it('marks the open trip and draws a thumbnail only for trips that have loaded', () => {
+    const { container } = render(<TripPicker trips={trips} value="00000052" onChange={() => {}} getTrip={get} version={0} />);
+    expect(screen.getByRole('button', { name: /00000052/ })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: /00000007/ })).not.toHaveAttribute('aria-current');
+    expect(container.querySelectorAll('path.thumb-route')).toHaveLength(1);
+    expect(container.querySelectorAll('rect[data-pending]')).toHaveLength(2); // a placeholder keeps the row the same size until the trip loads
   });
   it('treats anything not counted as training even if the partition says otherwise', () => {
     expect(optionText(entry({ counts_towards_accuracy_claims: false }))).toMatch(/not counted/);
+    expect(optionText(training)).toBe('00000061 (training example, not counted in accuracy)');
+    expect(optionText(entry())).toBe('00000007 (1,354 points, 93.9% strict accuracy)');
   });
-  it('changes trip from the keyboard-reachable select and the step buttons', async () => {
+  it('opens a trip from the keyboard-reachable buttons', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    render(<TripSelector trips={trips} value="00000007" onChange={onChange} />);
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Trip' }), '00000052');
-    expect(onChange).toHaveBeenLastCalledWith('00000052');
-    await user.click(screen.getByRole('button', { name: 'Next trip' }));
-    expect(onChange).toHaveBeenLastCalledWith('00000052');
-    await user.click(screen.getByRole('button', { name: 'Previous trip' }));
-    expect(onChange).toHaveBeenLastCalledWith('00000061'); // wraps round
+    render(<TripPicker trips={trips} value="00000007" onChange={onChange} getTrip={get} version={0} />);
     await user.tab();
-    expect(screen.getByRole('combobox', { name: 'Trip' })).toHaveFocus(); // Tab order: previous, select, next
+    await user.keyboard('{Tab}{Enter}');
+    expect(onChange).toHaveBeenCalledWith('00000052');
   });
 });
 
@@ -128,34 +130,18 @@ describe('LayerLegend', () => {
   });
 });
 
-describe('summary view', () => {
+describe('PipelineChart', () => {
   const summary = decodeSummary(readData('summary.json'))!;
-  it('writes the pipeline values out and states the caveats', () => {
-    render(<SummaryPanel summary={{ status: 'ready', data: summary, error: null }} onOpenTrip={() => {}} onRetry={() => {}} />);
+  it('writes the pipeline values out', () => {
+    render(<PipelineChart pipeline={summary.pipeline} />);
     const chart = screen.getByRole('img', { name: /Mean over ten student-test trips/ });
     expect(chart).toBeInTheDocument();
     const tables = screen.getAllByRole('table');
     expect(within(tables[0]!).getByText('86.3%')).toBeInTheDocument();
     expect(within(tables[0]!).getAllByText('88.9%')).toHaveLength(2); // HMM, and HMM plus repair: repair does not change accuracy
     expect(within(tables[0]!).getByText('99.0%')).toBeInTheDocument();
-    expect(screen.getByText(/development result on 10 held-out trips/i)).toBeInTheDocument();
-    expect(screen.getByText(/connected is not correct/i)).toBeInTheDocument();
-    expect(screen.getByText('40.1%')).toBeInTheDocument();
   });
-  it('lets a trip be opened from the table', async () => {
-    const onOpen = vi.fn();
-    render(<SummaryPanel summary={{ status: 'ready', data: summary, error: null }} onOpenTrip={onOpen} onRetry={() => {}} />);
-    await userEvent.click(screen.getByRole('button', { name: '00000052' }));
-    expect(onOpen).toHaveBeenCalledWith('00000052');
-  });
-  it('shows an error with a retry', async () => {
-    const onRetry = vi.fn();
-    render(<SummaryPanel summary={{ status: 'error', data: null, error: new Error('boom') }} onOpenTrip={() => {}} onRetry={onRetry} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('could not be loaded');
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(onRetry).toHaveBeenCalled();
-  });
-  it('handles missing pipeline values in the chart', () => {
+  it('handles missing pipeline values', () => {
     render(
       <PipelineChart
         pipeline={{

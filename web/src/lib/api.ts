@@ -1,13 +1,15 @@
 import { decodeTrip, DataError } from './decode';
 import { decodeSummary } from './summary';
+import { decodeModels, type DecodedModels } from './models';
 import type { DecodedSummary, DecodedTrip, TripIndex, TripIndexEntry } from './types';
 
-/** The four same-origin URLs the backend serves (and the Vite dev plugin imitates). */
+/** The five same-origin URLs the backend serves (and the Vite dev plugin imitates). */
 export const API = {
   health: '/api/health',
   trips: '/api/trips',
   trip: (id: string) => `/api/trips/${encodeURIComponent(id)}`,
   summary: '/api/summary',
+  models: '/api/models',
 } as const;
 
 export class ApiError extends Error {
@@ -58,6 +60,7 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
   const tripCache = new Map<string, DecodedTrip>();
   let indexCache: TripIndex | null = null;
   let summaryCache: DecodedSummary | null = null;
+  let modelsCache: DecodedModels | null = null;
 
   return {
     cachedTrip: (id: string): DecodedTrip | undefined => tripCache.get(id),
@@ -79,6 +82,13 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
       if (!s) throw new DataError('summary has an unexpected shape');
       summaryCache = s;
       return s;
+    },
+    async getModels(signal?: AbortSignal): Promise<DecodedModels> {
+      if (modelsCache) return modelsCache;
+      const m = decodeModels(await getJson(API.models, signal, fetchImpl));
+      if (!m) throw new DataError('model comparison has an unexpected shape');
+      modelsCache = m;
+      return m;
     },
   };
 }

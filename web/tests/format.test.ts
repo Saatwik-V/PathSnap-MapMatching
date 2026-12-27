@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ABSENT, fmtCount, fmtFraction, fmtMetric, fmtPercentValue, fmtSeconds, ordinalEvery, unitOf } from '../src/lib/format';
+import { ABSENT, fmtCount, fmtDistance, fmtMetres, fmtSpeed, fmtFraction, fmtMetric, fmtPercentValue, fmtSeconds, ordinalEvery, unitOf } from '../src/lib/format';
 
 describe('fractions versus percentages', () => {
   it('shows an accuracy fraction as a percentage', () => {
@@ -69,5 +69,22 @@ describe('other formatters', () => {
     expect(ordinalEvery(5)).toBe('every 5th point');
     expect(ordinalEvery(11)).toBe('every 11th point');
     expect(ordinalEvery(null)).toBe('every point');
+  });
+});
+
+describe('replay readout formats', () => {
+  it('shows distance in metres below a kilometre and kilometres above', () => {
+    expect(fmtDistance(820)).toBe('820 m');
+    expect(fmtDistance(3210)).toBe('3.21 km');
+    expect(fmtDistance(-1)).toBe('\u2014');
+    expect(fmtDistance(null)).toBe('\u2014');
+  });
+  it('converts metres per second to km/h', () => {
+    expect(fmtSpeed(10)).toBe('36 km/h');
+    expect(fmtSpeed(NaN)).toBe('\u2014');
+  });
+  it('shows snap distances to one decimal', () => {
+    expect(fmtMetres(6.24)).toBe('6.2 m');
+    expect(fmtMetres(undefined)).toBe('\u2014');
   });
 });

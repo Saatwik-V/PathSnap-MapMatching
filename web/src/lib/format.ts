@@ -63,3 +63,21 @@ export function ordinalEvery(step: number | null | undefined): string {
   const suffix = mod100 >= 11 && mod100 <= 13 ? 'th' : mod10 === 1 ? 'st' : mod10 === 2 ? 'nd' : mod10 === 3 ? 'rd' : 'th';
   return `every ${step}${suffix} point`;
 }
+
+/** Metres as "820 m" below a kilometre, else "3.21 km". */
+export function fmtDistance(m: number | null | undefined): string {
+  if (!isNum(m) || m < 0) return ABSENT;
+  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(2)} km`;
+}
+
+/** Metres per second as km/h: 10 -> "36 km/h". */
+export function fmtSpeed(mps: number | null | undefined): string {
+  if (!isNum(mps) || mps < 0) return ABSENT;
+  return `${Math.round(mps * 3.6)} km/h`;
+}
+
+/** Metres to one decimal for snap distances: 6.24 -> "6.2 m". */
+export function fmtMetres(m: number | null | undefined): string {
+  if (!isNum(m) || m < 0) return ABSENT;
+  return `${m.toFixed(1)} m`;
+}

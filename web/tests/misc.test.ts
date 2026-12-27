@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createReplayApiMiddleware } from '../scripts/replay-api-plugin';
-import { COLORS } from '../src/map/palette';
+import { COLORS, DARK, LIGHT } from '../src/map/palette';
+import { thumbPath } from '../src/lib/thumb';
+import { decodeTrip } from '../src/lib/decode';
+import { readData } from './helpers';
 
 function call(url: string): Promise<{ status: number; body: string }> {
   return new Promise((resolve) => {
@@ -12,13 +15,14 @@ function call(url: string): Promise<{ status: number; body: string }> {
 }
 
 describe('dev API plugin', () => {
-  it('serves the four public URLs from web/api/data', async () => {
+  it('serves the five public URLs from web/api/data', async () => {
     expect((await call('/api/health')).status).toBe(200);
     const trips = JSON.parse((await call('/api/trips')).body);
     expect(trips.mode).toBe('replay');
     expect(trips.trips).toHaveLength(11);
     expect(JSON.parse((await call('/api/trips/00000052')).body).id).toBe('00000052');
     expect(JSON.parse((await call('/api/summary')).body).student_test.n_trips).toBe(10);
+    expect(JSON.parse((await call('/api/models')).body).models).toHaveLength(5);
   });
   it('refuses unknown trips and path tricks, and ignores other URLs', async () => {
     expect((await call('/api/trips/99999999')).status).toBe(404);
@@ -54,5 +58,47 @@ describe('palette contrast', () => {
   });
   it('keeps the GPS dots visible by their outline', () => {
     expect(contrast(COLORS.gpsStroke, '#f2efe9')).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('dark palette contrast', () => {
+  // The dark basemap is OpenStreetMap inverted and dimmed by the page's CSS filter: land lands near these.
+  const dark = ['#0f1a22', '#1b252d', '#2a343c'];
+  it.each([
+    ['onRoute', DARK.onRoute],
+    ['twin', DARK.twin],
+    ['offRoute', DARK.offRoute],
+    ['truthBandSolid', DARK.truthBandSolid],
+    ['twinChevron', DARK.twinChevron],
+    ['vehicle', DARK.vehicle],
+  ])('%s keeps 3:1 against dark land', (_n, color) => {
+    for (const base of dark) expect(contrast(color, base)).toBeGreaterThanOrEqual(3);
+  });
+  it('keeps body text at 4.5:1 on the dark paper', () => {
+    expect(contrast(DARK.ink, DARK.paper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(DARK.inkSoft, DARK.paper)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('keeps the twin and the on-route line distinguishable from each other in both themes', () => {
+    for (const p of [LIGHT, DARK]) expect(contrast(p.onRoute, p.twin)).toBeGreaterThanOrEqual(1.5);
+  });
+});
+
+describe('thumbPath', () => {
+  it('draws the true route inside the box and starts a sub-path at each break', () => {
+    const t = decodeTrip(readData('trips/00000007.json'));
+    const d = thumbPath(t, 64, 40);
+    expect(d.startsWith('M')).toBe(true);
+    const nums = (d.match(/-?\d+\.\d/g) ?? []).map(Number);
+    expect(nums.length).toBeGreaterThan(4);
+    for (const n of nums) {
+      expect(n).toBeGreaterThanOrEqual(0);
+      expect(n).toBeLessThanOrEqual(64);
+    }
+  });
+  it('falls back to the GPS track and returns an empty path for nothing', () => {
+    const t = decodeTrip(readData('trips/00000061.json'));
+    expect(thumbPath(t, 64, 40).length).toBeGreaterThan(0);
+    const empty = { truth: { count: 0, latlon: new Float64Array(0) }, gps: { count: 0, worldX: new Float64Array(0), worldY: new Float64Array(0) } };
+    expect(thumbPath(empty as never, 64, 40)).toBe('');
   });
 });

@@ -22,3 +22,29 @@ export function tinyTrip(over: Record<string, unknown> = {}): Record<string, unk
     ...over,
   };
 }
+
+import { resolveArcs } from '../src/lib/decode';
+
+/** A polyline through the given [lat, lon] points as a Segments value (arc k joins point k to point k+1). */
+export function polyline(points: [number, number][]) {
+  const arcs: number[] = [];
+  for (let k = 0; k + 1 < points.length; k++) arcs.push(k, k + 1);
+  return resolveArcs(
+    arcs,
+    points.map((p) => p[0]),
+    points.map((p) => p[1]),
+    'test polyline',
+  );
+}
+
+/** A small deterministic random generator (mulberry32), so property-style tests do not flake. */
+export function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
