@@ -81,7 +81,7 @@ With `prefers-reduced-motion`, the map does not animate (it never does: zoom ani
 * The selected trip is in the URL hash (`#trip=00000052`), so a link opens a trip.
 * States: a loading state, an error state that names the failing URL and offers a retry, and a `<noscript>` message. The map area has a fixed height, so nothing shifts when data arrives.
   If the basemap tiles cannot load, the page says so and the overlay still draws in the right place.
-* Attribution: `src/lib/content.ts` holds the data line. `web/api/data/ATTRIBUTION.md` is still **TO CONFIRM**, so the footer says only "Trip data comes from the course dataset used for this project; see the repository for terms."
+* Attribution: `src/lib/content.ts` holds the data line. `web/api/data/ATTRIBUTION.md` records that the dataset origin is inferred (not confirmed by course staff), so the footer credits the Kubicka et al. dataset, says the points and arcs are subsampled, and gives the CC BY-SA 4.0 licence with links.
   and names no external dataset or licence. There is a `TODO(attribution)` there to update when the status is confirmed.
 
 ## Run it

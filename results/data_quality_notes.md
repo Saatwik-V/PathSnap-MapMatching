@@ -76,7 +76,7 @@ The dataset is not confined to a single city; trips originate from distinct glob
 
 - Average nodes per trip road graph: 24169 nodes (Max: 155,003)
 - Average arcs per trip road graph: 48461 arcs (Max: 307,392)
-- Ground-truth route connectivity: Verified at 100% continuous graph walks across consecutive route arcs.
+- Ground-truth route connectivity: continuous graph walks across consecutive route arcs for 9 of the 10 student-test trips; trip 00000076 has one jump of about 15 m (found while building the replay data, see docs/07-replay-data.md).
 - Average points per route arc: 6.65 GPS points/arc.
 
 ## 5. Candidate Generation & Feature Formulation Assumptions

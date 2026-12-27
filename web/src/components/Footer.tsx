@@ -1,4 +1,4 @@
-import { DATA_ATTRIBUTION_LINE, DOCS_URL, OSM_COPYRIGHT_URL, OSM_CREDIT, REPO_URL } from '../lib/content';
+import { DATA_ATTRIBUTION_LINE, DATA_DOI_URL, DATA_LICENCE_URL, DOCS_URL, OSM_COPYRIGHT_URL, OSM_CREDIT, REPO_URL } from '../lib/content';
 
 export function Footer() {
   return (
@@ -26,7 +26,9 @@ export function Footer() {
           <p>
             Basemap: <a href={OSM_COPYRIGHT_URL}>{OSM_CREDIT}</a>.
           </p>
-          <p>{DATA_ATTRIBUTION_LINE}</p>
+          <p>
+            {DATA_ATTRIBUTION_LINE} <a href={DATA_DOI_URL}>Dataset record</a>, <a href={DATA_LICENCE_URL}>licence text</a>.
+          </p>
         </div>
       </div>
     </footer>

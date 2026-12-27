@@ -141,4 +141,4 @@ The 2026-12 hardening pass (tests, CI, configuration, API validation, model chec
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The course dataset is not part of this repository and keeps its own terms.
+MIT for the code, see [LICENSE](LICENSE). The course dataset itself is not in this repository. The replay files under `web/api/data/` are adapted from the public map-matching dataset of Kubicka et al. (Zenodo, DOI 10.5281/zenodo.57731, CC BY-SA 4.0) and are shared under the same licence; [ATTRIBUTION.md](web/api/data/ATTRIBUTION.md) records the basis for that and what was changed.
