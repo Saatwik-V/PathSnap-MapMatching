@@ -50,6 +50,8 @@ credentials*.json
 # Local data (course dataset and the synthetic toy dataset); keep out of git
 data/
 dataset/
+# ...except the replay data for the public demo: derived from committed results, built by scripts/build_replay_data.py
+!web/api/data/
 
 # Test, coverage, lint and type-check output
 .pytest_cache/

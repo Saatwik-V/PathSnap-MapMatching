@@ -1,0 +1,16 @@
+# Fallback host for the replay API only (the primary deployment is Vercel, see docs/08-live-demo-architecture.md).
+# Free web services sleep after about 15 minutes without traffic; the first request afterwards takes about a minute.
+# Not deployed from here: connect the repository in the Render dashboard if the fallback is ever needed.
+services:
+  - type: web
+    name: pathsnap-replay-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r web/requirements-server.txt
+    startCommand: uvicorn web.api.index:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PATHSNAP_GZIP
+        value: "1"
+      - key: PATHSNAP_CORS_ORIGINS
+        sync: false  # set to the frontend origin, e.g. https://<project>.vercel.app

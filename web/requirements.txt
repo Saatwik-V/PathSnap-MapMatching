@@ -1,0 +1,14 @@
+# Runtime dependencies of the replay API on Vercel (web/api/index.py). FastAPI only: no numpy, pandas or scikit-learn,
+# because nothing is computed. Pinned to the versions the tests ran against (fastapi matches ../requirements-lock.txt).
+# fastapi 0.163 needs Python >= 3.11.
+fastapi==0.163.2
+starlette==1.11.2
+pydantic==2.14.4
+pydantic-core==2.50.5
+annotated-types==0.8.0
+annotated-doc==0.0.7
+anyio==4.16.0
+idna==3.22
+opentelemetry-api==1.46.2
+typing-extensions==4.16.0
+typing-inspection==0.4.5
