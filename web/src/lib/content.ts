@@ -24,3 +24,8 @@ export const CAVEAT_DEV =
   'This is a development result on 10 held-out trips. They were held out from training, but they also guided the choice of the HMM settings, so it is not a blind test.';
 export const CAVEAT_CONNECTED = 'Connected is not correct: continuity counts joined-up roads, not whether the route is right.';
 export const CAVEAT_LENIENT = 'Accuracy is lenient: a point counts as right when its road is anywhere on the true route, whatever the timing.';
+
+/** The one line the landing opens with, and the labels the story and the guide share. */
+export const HEADLINE = 'GPS wanders. PathSnap finds the road.';
+export const STORY_BUTTON = 'Watch the 45-second story';
+export const GHOST_NOTE = 'This trip has no saved route for this stage. The final route is shown faded.';

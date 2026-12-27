@@ -27,6 +27,7 @@ export class ReplayEngine {
   private coarseSubs = new Set<() => void>();
   private coarse: CoarseState;
   private lastCoarse = 0;
+  private lastScrub = -1e9;
 
   constructor(times: Float64Array, span: number, reducedMotion = false) {
     this.times = times;
@@ -48,6 +49,10 @@ export class ReplayEngine {
   }
   get shown(): number {
     return revealedCount(this.times, this.time);
+  }
+  /** The clock is running on its own or is being scrubbed by a caller right now; the map uses it to ping new fixes. */
+  get moving(): boolean {
+    return this.isPlaying || performance.now() - this.lastScrub < 150;
   }
   get atEnd(): boolean {
     return this.time >= this.span;
@@ -128,6 +133,22 @@ export class ReplayEngine {
     }
     this.time = Math.max(0, Math.min(this.span, t));
     this.emit(true);
+  }
+
+  /**
+   * Put the clock at trip time t without pausing or resuming anything, for a caller that animates it itself (the story). The map follows every
+   * call; React hears about it at the same coarse pace as during play, so a 60 fps scrub does not re-render the page 60 times a second.
+   */
+  scrub(t: number): void {
+    this.time = Math.max(0, Math.min(this.span, t));
+    this.lastScrub = performance.now();
+    for (const fn of this.fine) fn();
+    const now = performance.now();
+    if (now - this.lastCoarse >= (this.reduced ? 250 : COARSE_MS)) {
+      this.lastCoarse = now;
+      this.coarse = this.makeCoarse();
+      for (const fn of this.coarseSubs) fn();
+    }
   }
 
   /** Jump so that exactly n fixes have been passed (1..count). Pauses. */
