@@ -235,3 +235,52 @@ def test_no_secrets_or_urls_in_data_files():
     for p in DATA.rglob("*.json"):
         text = p.read_text(encoding="utf-8")
         assert "http://" not in text and "https://" not in text, p.name
+
+
+# ---- models.json (five-model comparison, tuning, HMM settings grid) -------------------------------------------------
+
+MODELS = _load("models.json")
+
+
+def test_models_match_the_five_model_csv():
+    rows = _csv("five_model_comparison.csv")
+    assert [m["name"] for m in MODELS["models"]] == [r["Model"] for r in rows]
+    for m, r in zip(MODELS["models"], rows, strict=True):
+        assert m["cv_macro_f1"] == float(r["CV Macro F1"])
+        assert m["cv_top1_accuracy"] == pytest.approx(float(r["Top-1 Accuracy"].rstrip("%")) / 100)
+        assert m["student_test_top1_accuracy"] == pytest.approx(float(r["Student-Test Top-1 Accuracy"].rstrip("%")) / 100)
+        assert m["route_continuity_pct"] == float(r["Route Continuity"].rstrip("%"))
+        assert 0 <= m["cv_top1_accuracy"] <= 1 and 0 <= m["student_test_top1_accuracy"] <= 1  # fractions, not percentages
+        assert 0 <= m["route_continuity_pct"] <= 100
+
+
+def test_models_derived_claims_reproduce_the_docs():
+    d = MODELS["derived"]
+    assert d["best_cv_macro_f1_model"] == "Multi-Layer Perceptron (MLP)"
+    assert d["histgb_gap_to_best_cv_macro_f1"] == pytest.approx(0.0044)  # docs/results/headline-numbers.md: 0.0044
+    assert d["mlp_to_histgb_train_time_ratio"] == pytest.approx(18.98, abs=0.01)  # "about 19x"
+    assert d["student_test_top1_accuracy_range"] == [0.8068, 0.8488]  # 80.68% to 84.88%
+    assert d["student_test_macro_f1_spread"] == pytest.approx(0.0367)
+
+
+def test_models_tuning_pair_matches_the_docs():
+    t = MODELS["tuning"]
+    assert (t["untuned"]["cv_macro_f1"], t["tuned"]["cv_macro_f1"]) == (0.7908, 0.797)
+    assert (t["untuned"]["student_test_top1_accuracy"], t["tuned"]["student_test_top1_accuracy"]) == (0.8488, 0.8499)
+
+
+def test_models_hmm_grid_is_complete_and_the_chosen_cell_is_the_headline():
+    g = MODELS["hmm_settings"]
+    assert len(g["cells"]) == len(g["sigma_m"]) * len(g["beta_m"]) == 20
+    assert {(c["sigma_m"], c["beta_m"]) for c in g["cells"]} == {(s, b) for s in g["sigma_m"] for b in g["beta_m"]}
+    chosen = next(c for c in g["cells"] if (c["sigma_m"], c["beta_m"]) == (g["chosen"]["sigma_m"], g["chosen"]["beta_m"]))
+    mean = SUMMARY["student_test"]["mean_of_trips_pct"]
+    assert chosen["accuracy"] * 100 == pytest.approx(mean["hmm_accuracy"], abs=1e-4)
+    assert chosen["continuity_pct_after_repair"] == pytest.approx(mean["hmm_continuity_after_repair"], abs=1e-4)
+    accs = [c["accuracy"] for c in g["cells"]]
+    assert round(min(accs), 3) == 0.869 and round(max(accs), 3) == 0.889  # docs/06: 86.9% to 88.9%
+
+
+def test_models_checks_are_in_the_verification_log():
+    checks = [c["check"] for c in SUMMARY["verification"]]
+    assert any(c.startswith("five models:") for c in checks) and any("HMM sweep" in c for c in checks)

@@ -17,7 +17,8 @@ Conventions
 | File | Size | Content |
 |---|---|---|
 | `index.json` | about 5 KB | list of trips that have a geometry file |
-| `summary.json` | about 15 KB | aggregate figures, per-trip table (also the 10 evaluator trips, metrics only), verification log |
+| `summary.json` | about 17 KB | aggregate figures, per-trip table (also the 10 evaluator trips, metrics only), verification log |
+| `models.json` | about 9 KB | the five-model comparison, the tuning pair and the 4 x 5 HMM sigma and beta grid, copied from saved result CSVs |
 | `trips/<id>.json` | 40 to 220 KB each | one trip |
 | `MANIFEST.json` | tiny | SHA-256 of every input file the build read |
 | `ATTRIBUTION.md` | | data source statement (currently marked TO CONFIRM) |
@@ -123,6 +124,29 @@ Example, `summary.json`:
 {"student_test":{"mean_of_trips_pct":{"hmm_accuracy":88.8586,"hmm_continuity_after_repair":99.0058},
  "direction_errors":{"pooled_share_of_wrong_points_on_twin":0.4012}}}
 ```
+
+## `models.json`
+
+Served at `GET /api/models`. Every figure is copied from `results/five_model_comparison.csv`, `results/tuned_vs_untuned.csv` and `results/hmm_param_sweep.csv`; nothing was re-run. The build checks it against the docs (see the `five models:` and `HMM sweep` entries of `summary.json` `verification`).
+Same unit rule as above: fields ending `_accuracy` are fractions in 0..1, fields ending `_pct` are percentages. F1 and log loss are plain numbers.
+
+```json
+{"schema_version":1,"note":"...","scopes":{"cv":"...","student_test":"...","route_continuity":"..."},
+ "models":[{"name":"Histogram Gradient Boosting","family":"Boosting","config":"...","cv_macro_f1":0.7908,"cv_top1_accuracy":0.7309,"cv_log_loss":0.4117,
+            "train_time_s":5.68,"inference_latency_ms":0.001,"student_test_top1_accuracy":0.8488,"student_test_macro_f1":0.791,"student_test_log_loss":0.4673,
+            "route_continuity_pct":99.02}],
+ "derived":{"best_cv_macro_f1_model":"...","histgb_gap_to_best_cv_macro_f1":0.0044,"mlp_to_histgb_train_time_ratio":18.98,"student_test_top1_accuracy_range":[0.8068,0.8488],"student_test_macro_f1_spread":0.0367},
+ "tuning":{"model":"...","optuna_trials":30,"untuned":{"cv_macro_f1":0.7908,"student_test_top1_accuracy":0.8488,"student_test_macro_f1":0.791,"student_test_log_loss":0.4673},"tuned":{}},
+ "hmm_settings":{"sigma_m":[5,10,15,25],"beta_m":[25,50,100,200,400],"chosen":{"sigma_m":25,"beta_m":50},
+                 "cells":[{"sigma_m":25,"beta_m":50,"accuracy":0.888586,"continuity_pct_before_repair":90.4388,"continuity_pct_after_repair":99.0058,"gaps_repaired":1639,"gaps_unrepairable":64}],"note":"..."}}
+```
+
+Which number is which (this is easy to get wrong):
+
+* `cv_*`: trip-grouped cross-validation on the 80 training trips. This is where the five families were compared.
+* `student_test_*`: the same fitted models scored on the 10 student-test trips. Held out from training, but the HMM settings were chosen on them, so a development result. `student_test_top1_accuracy` is the share of GPS points whose highest-probability candidate is on the route. It is **not** the 86.3% "classifier alone" figure of `summary.json`, which comes from the tuned model in `hmm_vs_classifier_studenttest.csv`.
+* `route_continuity_pct`: mean continuity of the HMM, Viterbi and repair route when that model supplies the probabilities. Repair joins gaps by construction, so all five land at 99.0 to 99.2 and the column hardly separates them.
+* `hmm_settings.cells`: means over the 10 student-test trips. The cell (25, 50) is the headline row (88.86%, 99.01%, 1,639 and 64 gaps).
 
 ## Honest limits to carry into the UI
 
