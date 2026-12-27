@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { fmtCount, fmtFraction } from '../lib/format';
+import { fmtCoord, fmtCount, fmtFraction } from '../lib/format';
 import { tripKm } from '../lib/scoreboard';
 import { thumbPath } from '../lib/thumb';
 import { isCounted } from '../lib/trips';
@@ -20,7 +20,8 @@ const H = 54;
 
 function Card({ t, active, trip, onPick }: { t: TripIndexEntry; active: boolean; trip: DecodedTrip | undefined; onPick: (id: string) => void }) {
   const d = useMemo(() => (trip ? thumbPath(trip, W, H, 5) : ''), [trip]);
-  const km = trip ? tripKm(trip) : null;
+  const km = typeof t.truth_km === 'number' ? t.truth_km : trip ? tripKm(trip) : null;
+  const where = t.centre ? fmtCoord(t.centre) : null;
   const counted = isCounted(t);
   const acc = counted && typeof t.hmm_accuracy === 'number' ? t.hmm_accuracy : null;
   const pts = typeof t.n_points === 'number' ? fmtCount(t.n_points) : '\u2248';
@@ -28,7 +29,7 @@ function Card({ t, active, trip, onPick }: { t: TripIndexEntry; active: boolean;
   useEffect(() => {
     if (active) ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
   }, [active]);
-  const label = `Trip ${t.id}: ${km !== null ? `${km.toFixed(1)} kilometres, ` : ''}${typeof t.n_points === 'number' ? `${pts} points, ` : ''}${acc !== null ? `${fmtFraction(acc)} accuracy` : 'training example, not counted'}`;
+  const label = `Trip ${t.id}: ${km !== null ? `${km.toFixed(1)} kilometres, ` : ''}${where ? `near ${where}, ` : ''}${typeof t.n_points === 'number' ? `${pts} points, ` : ''}${acc !== null ? `${fmtFraction(acc)} accuracy` : 'training example, not counted'}`;
   return (
     <li>
       <button ref={ref} type="button" className="card" aria-current={active ? 'true' : undefined} aria-label={label} onClick={() => onPick(t.id)}>
@@ -44,6 +45,7 @@ function Card({ t, active, trip, onPick }: { t: TripIndexEntry; active: boolean;
         </svg>
         <span className="card-km">{km !== null ? `${km.toFixed(1)} km` : '\u2014'}</span>
         <span className="card-pts">{pts} pts</span>
+        {where && <span className="card-where">{where}</span>}
         <span className={`card-acc${acc === null ? ' is-none' : ''}`} style={{ ['--acc' as string]: `${acc !== null ? acc * 100 : 0}%` }}>
           {acc !== null ? fmtFraction(acc) : 'training'}
         </span>

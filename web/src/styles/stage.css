@@ -163,6 +163,9 @@
 }
 .col-left {
   left: 0.75rem;
+  max-height: calc(100% - 15.25rem);
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .col-right {
   right: 0.75rem;
@@ -329,10 +332,10 @@
   grid-template-columns: 1.3rem 1fr auto;
   grid-template-rows: auto auto auto;
   column-gap: 0.45rem;
-  row-gap: 0.18rem;
+  row-gap: 0.12rem;
   align-items: center;
   text-align: left;
-  padding: 0.45rem 0.5rem 0.5rem;
+  padding: 0.3rem 0.5rem 0.36rem;
   border: 1.5px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -487,7 +490,7 @@
 .card {
   display: grid;
   grid-template-columns: auto auto;
-  grid-template-areas: 'thumb thumb' 'km acc' 'pts acc';
+  grid-template-areas: 'thumb thumb' 'km acc' 'pts acc' 'where where';
   gap: 0 0.5rem;
   min-width: 7.2rem;
   padding: 0.3rem 0.4rem 0.4rem;
@@ -542,6 +545,13 @@
   grid-area: pts;
   font-size: 0.7rem;
   color: var(--ink-2);
+}
+.card-where {
+  grid-area: where;
+  margin-top: 0.1rem;
+  font-size: 0.62rem;
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 .card-acc {
   grid-area: acc;
@@ -787,6 +797,8 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
 }
 .toast button {
+  flex: none;
+  white-space: nowrap;
   border: 0;
   padding: 0.3rem 0.8rem;
   border-radius: 999px;

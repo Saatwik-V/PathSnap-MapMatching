@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ABSENT, fmtCount, fmtDistance, fmtMetres, fmtSpeed, fmtFraction, fmtMetric, fmtPercentValue, fmtSeconds, ordinalEvery, unitOf } from '../src/lib/format';
+import { ABSENT, fmtCoord, fmtCount, fmtDistance, fmtMetres, fmtSpeed, fmtFraction, fmtMetric, fmtPercentValue, fmtSeconds, ordinalEvery, unitOf } from '../src/lib/format';
 
 describe('fractions versus percentages', () => {
   it('shows an accuracy fraction as a percentage', () => {
@@ -86,5 +86,11 @@ describe('replay readout formats', () => {
   it('shows snap distances to one decimal', () => {
     expect(fmtMetres(6.24)).toBe('6.2 m');
     expect(fmtMetres(undefined)).toBe('\u2014');
+  });
+  it('writes a coordinate pair with hemispheres, and a dash when it is missing', () => {
+    expect(fmtCoord([56.1669, 54.6051])).toBe('56.17\u00b0N 54.61\u00b0E');
+    expect(fmtCoord([44.8548, -93.3862])).toBe('44.85\u00b0N 93.39\u00b0W');
+    expect(fmtCoord([-33.9, 18.4])).toBe('33.90\u00b0S 18.40\u00b0E');
+    expect(fmtCoord(undefined)).toBe('\u2014');
   });
 });

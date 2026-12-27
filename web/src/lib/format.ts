@@ -18,6 +18,13 @@ export function fmtPercentValue(v: number | null | undefined, digits = 1): strin
 }
 
 /** A count with thousands separators: 2393 -> "2,393". */
+/** A [lat, lon] pair as "56.17\u00b0N 54.61\u00b0E". The data names no places, so a trip is placed by its coordinates alone. */
+export function fmtCoord(c: readonly [number, number] | null | undefined): string {
+  if (!c || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) return ABSENT;
+  const [lat, lon] = c;
+  return `${Math.abs(lat).toFixed(2)}\u00b0${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(2)}\u00b0${lon < 0 ? 'W' : 'E'}`;
+}
+
 export function fmtCount(v: number | null | undefined): string {
   if (!isNum(v) || v < 0 || !Number.isInteger(Math.round(v))) return ABSENT;
   return Math.round(v).toLocaleString('en-US');

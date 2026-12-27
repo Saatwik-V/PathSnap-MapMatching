@@ -44,6 +44,14 @@ describe('TripStrip', () => {
     expect(container.querySelectorAll('path.card-route')).toHaveLength(1);
     expect(container.querySelectorAll('rect.card-pending')).toHaveLength(2); // a placeholder keeps the card the same size until the trip loads
   });
+  it('places each card by its coordinates and length from the index, before the trip itself has loaded', () => {
+    const t = entry({ centre: [43.4434, 77.1995], truth_km: 22.14 });
+    render(<TripStrip trips={[t]} value="00000007" onPick={() => {}} getTrip={() => undefined} version={0} />);
+    const card = screen.getByRole('button', { name: /00000007/ });
+    expect(card).toHaveTextContent('22.1 km');
+    expect(card).toHaveTextContent('43.44\u00b0N 77.20\u00b0E');
+    expect(card).toHaveAccessibleName(/22\.1 kilometres, near 43\.44/);
+  });
   it('opens a trip from the keyboard', async () => {
     const onPick = vi.fn();
     const user = userEvent.setup();
