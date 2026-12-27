@@ -1,31 +1,43 @@
 """
-Builds the STORY data for the public PathSnap demo: per-stage, per-fix results and the decision inspector.
+Builds and verifies the STORY data for the public PathSnap demo: per-stage, per-fix results and the decision inspector.
 
-    python scripts/build_story_data.py                 # writes web/api/data/story/<id>.json
-    python scripts/build_story_data.py --check         # rebuild in memory, fail if the files on disk differ
+    PATHSNAP_STUDENT_DIR=/path/to/student_test python scripts/build_story_data.py            # maintainer: re-run the pipeline, write story/<id>.json
+    PATHSNAP_STUDENT_DIR=/path/to/student_test python scripts/build_story_data.py --check    # maintainer: rebuild, fail if the files on disk differ
+    python scripts/build_story_data.py --check                                              # anyone, CI: verify the committed files (no raw data needed)
 
 Run it BEFORE `scripts/build_replay_data.py` (that script reads the story files to fill index.json, summary.json and MANIFEST.json).
 
-What it does, and why it is allowed to publish (details and evidence: docs/11-story-data-feasibility.md)
-  * The raw course data is not in the repository, but results/test_features.csv holds every observation of the ten student-test
-    trips with all 10 candidates and the 12 features, and the tuned classifier is committed. Scoring it gives the per-point
-    classifier result for ALL observations. It is checked against results/hmm_vs_classifier_studenttest.csv (exact).
-  * The HMM and repair stages need the road graph with arc ids. That exists nowhere, but for the two trips whose saved map holds the
-    COMPLETE local network the graph can be rebuilt: arc ids are recovered by matching the stored candidate features
-    (arc_length, perp_dist, dist_to_start, dist_to_end) against map arcs. The project's own decode_viterbi then runs unchanged.
-    The result must equal the saved numbers (accuracy, continuity before and after repair, gaps, twin share, wrong runs) and the saved
-    red route in the map, or the build raises Discrepancy and writes nothing. For the other eight trips the map holds a random
-    sample of the network, so no HMM-derived data is produced for them (level "points").
-Needs numpy, pandas, scikit-learn and networkx (all in requirements.txt). Deterministic.
+Two modes, and why CI stays green without the course data
+  * Maintainer build (environment variable PATHSNAP_STUDENT_DIR names the course folder `student_test`, which holds
+    <id>/<id>.{track,nodes,arcs,route} for the ten trips; validated, no path is taken from the command line). The project's own
+    pipeline is re-run with NO change to the algorithm: hmm_viterbi.viterbi.prepare_trip_context and decode_viterbi, the committed tuned
+    classifier, the project's candidate_gen for the checks. A trip is published at level "full" only if the re-run equals every saved
+    number (accuracy, continuity before and after repair, gaps repaired and unrepairable, wrong points, reverse-twin share, wrong runs,
+    longest wrong run) and the saved route arc for arc; otherwise the build raises Discrepancy and writes nothing.
+  * Verification (no raw data; this is what CI runs): the committed story files are the source of truth. They are re-checked against
+    the saved result CSVs, against results/test_features.csv scored with the committed model (the nearest-road and classifier stages and
+    the inspector are recomputed in full), and for internal consistency (route continuity recomputed from the published arcs, counts,
+    alignment). The sha256 of every file is recorded in MANIFEST.json by build_replay_data.py and tested.
+
+Candidate table. The raw course files cannot regenerate results/test_features.csv byte for byte: cKDTree breaks ties between equidistant
+arc midpoints (the two directions of a street share a midpoint) in an order that depends on the SciPy build, so with another SciPy
+the 10 candidates of some fixes come out in a different order, and at the 10th place sometimes as a different arc. The saved table
+is the candidate set the saved results were produced from, so the re-run feeds it to the project's unchanged pipeline together
+with the raw road network, track and route. The build checks that the saved table is a valid output of the project's candidate_gen
+on the raw files (every geometric feature equal, the 10 arcs are 10 nearest midpoints up to those ties).
+Needs numpy, pandas, scikit-learn, scipy and networkx (all in requirements.txt). Deterministic.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import math
+import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -34,13 +46,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import networkx as nx  # noqa: E402
+import scipy  # noqa: E402
+from scipy.spatial import cKDTree  # noqa: E402
 
+import hmm_viterbi.viterbi as viterbi_mod  # noqa: E402
 import pathsnap_config as cfg  # noqa: E402
-from hmm_viterbi.viterbi import GraphDistanceIndex, _haversine_m, decode_viterbi  # noqa: E402
+from data_processing.candidate_gen import process_trip_candidates  # noqa: E402
+from hmm_viterbi.viterbi import GraphDistanceIndex, decode_viterbi, prepare_trip_context  # noqa: E402
 from model_io import load_model_bundle  # noqa: E402
 from scripts.build_replay_data import (  # noqa: E402
     MAPS,
-    NETWORK_ARC_CAP,
     OUT,
     Discrepancy,
     NodeTable,
@@ -52,10 +67,11 @@ from scripts.build_replay_data import (  # noqa: E402
 
 SCHEMA_VERSION = 1
 K = cfg.K_CANDIDATES
-SYNTHETIC_ID0 = 10_000_000  # ids for map arcs that were never a candidate (only used inside the rebuilt graph)
-MATCH_TOL_M = 0.6  # map coordinates are rounded to 6 decimals (about 0.1 m); the stored features to 0.01 m
+STUDENT_DIR_ENV = "PATHSNAP_STUDENT_DIR"
+RAW_EXTENSIONS = ("track", "nodes", "arcs", "route")
+KCHECK = 40  # candidate_gen is asked for the 40 nearest midpoints when the saved candidates are checked (ties never span more)
 TWIN_TOL = 0.011
-MAX_STORY_BYTES = 400_000
+MAX_STORY_BYTES = 150_000
 STAGE_LABELS = {
     "nearest": "Nearest road",
     "classifier": "Classifier alone",
@@ -109,143 +125,6 @@ def twin_of_route_signature(m: dict[str, np.ndarray]) -> np.ndarray:
     return out
 
 
-# --------------------------------------------------------------------------------------
-# Rebuilding geometry and the graph for a trip whose saved map has the complete network
-# --------------------------------------------------------------------------------------
-class TripGeometry:
-    """Arc id -> ((lat, lon), (lat, lon)) for every candidate arc, recovered by feature matching against the saved map."""
-
-    def __init__(self, trip_id: str, parsed: dict, trip: pd.DataFrame, mats: dict[str, np.ndarray]) -> None:
-        self.trip_id = trip_id
-        gps = {g[2]: (g[0], g[1]) for g in parsed["gps"]}
-        self.truth = pair_up(parsed["truth_flat"])
-        self.pred = pair_up(parsed["pred_flat"])
-        net = [(tuple(a), tuple(b)) for a, b in parsed["network"]]
-        self.arcs = sorted(set(net) | set(self.truth) | set(self.pred))
-        self.n_obs = int(trip["obs_idx"].max()) + 1
-        mean_lat = float(np.mean([g[0] for g in gps.values()]))
-        self.lat_m = cfg.METERS_PER_DEG_LAT
-        self.lon_m = self.lat_m * math.cos(math.radians(mean_lat))
-        self.u = np.array([self._xy(*a[0]) for a in self.arcs])
-        self.v = np.array([self._xy(*a[1]) for a in self.arcs])
-        self.d = self.v - self.u
-        self.length = np.hypot(self.d[:, 0], self.d[:, 1])
-        self.pos = np.full((self.n_obs, 2), np.nan)
-        for i, (la, lo) in gps.items():
-            self.pos[i] = self._xy(la, lo)
-        self.m = mats
-        self.ids = mats["candidate_arc_id"]
-        self.amap: dict[int, int] = {}
-        self._match(sorted(gps))
-        self._locate_unshown_points()
-        known_obs = [i for i in range(self.n_obs) if not np.isnan(self.pos[i, 0])]
-        self._match(known_obs)
-        missing = sorted(set(np.unique(self.ids).tolist()) - set(self.amap))
-        if missing:
-            raise Discrepancy(f"{trip_id}: {len(missing)} candidate arcs could not be located in the saved map")
-
-    def _xy(self, lat: float, lon: float) -> np.ndarray:
-        return np.array([lon * self.lon_m, lat * self.lat_m])
-
-    def _features(self, p: np.ndarray):
-        ap = p - self.u
-        safe = np.where(self.length == 0, 1e-6, self.length)
-        t = np.clip((ap * self.d).sum(1) / (safe * safe), 0, 1)
-        cl = self.u + t[:, None] * self.d
-        return np.hypot(*(p - cl).T), np.hypot(*(p - self.u).T), np.hypot(*(p - self.v).T)
-
-    def _match(self, obs_list: list[int]) -> None:
-        """Vote: every candidate row of a located observation names the map arcs whose four features agree within tolerance."""
-        votes: dict[int, dict[int, int]] = {}
-        for o in obs_list:
-            pdist, ds, de = self._features(self.pos[o])
-            for r in range(K):
-                a = int(self.ids[o, r])
-                if a in self.amap:
-                    continue
-                ok = (
-                    (np.abs(self.length - self.m["arc_length"][o, r]) < MATCH_TOL_M)
-                    & (np.abs(pdist - self.m["perp_dist"][o, r]) < MATCH_TOL_M)
-                    & (np.abs(ds - self.m["dist_to_start"][o, r]) < MATCH_TOL_M)
-                    & (np.abs(de - self.m["dist_to_end"][o, r]) < MATCH_TOL_M)
-                )
-                for i in np.flatnonzero(ok):
-                    votes.setdefault(a, {}).setdefault(int(i), 0)
-                    votes[a][int(i)] += 1
-        for a, c in sorted(votes.items()):
-            top = max(c.values())
-            best = sorted(i for i, v in c.items() if v == top)
-            if len(best) == 1 or self._same_geometry(best):
-                self.amap[a] = best[0]
-
-    def _same_geometry(self, idx: list[int]) -> bool:
-        return all(self.arcs[i] == self.arcs[idx[0]] for i in idx)
-
-    def _locate_unshown_points(self) -> None:
-        """Find unshown GPS points from their candidates' stored distances to arc start and end (Gauss-Newton from the line between neighbours)."""
-        known = np.array([not np.isnan(self.pos[i, 0]) for i in range(self.n_obs)])
-        ks = np.flatnonzero(known)
-        for o in range(self.n_obs):
-            if known[o]:
-                continue
-            rows = [r for r in range(K) if int(self.ids[o, r]) in self.amap]
-            if len(rows) < 2:
-                continue
-            ai = np.array([self.amap[int(self.ids[o, r])] for r in rows])
-            uk, vk = self.u[ai], self.v[ai]
-            ds = self.m["dist_to_start"][o, rows]
-            de = self.m["dist_to_end"][o, rows]
-            j = int(np.searchsorted(ks, o))
-            if j == 0:
-                p = self.pos[ks[0]].copy()
-            elif j >= len(ks):
-                p = self.pos[ks[-1]].copy()
-            else:
-                a, b = ks[j - 1], ks[j]
-                w = (o - a) / (b - a)
-                p = self.pos[a] * (1 - w) + self.pos[b] * w
-            res = np.inf
-            for _ in range(30):
-                du, dv = p - uk, p - vk
-                ru, rv = np.hypot(*du.T) + 1e-9, np.hypot(*dv.T) + 1e-9
-                jac = np.vstack([du / ru[:, None], dv / rv[:, None]])
-                r = np.concatenate([ru - ds, rv - de])
-                step = np.linalg.lstsq(jac, -r, rcond=None)[0]
-                p = p + step
-                res = float(np.sqrt(np.mean(r**2)))
-                if np.hypot(*step) < 1e-4:
-                    break
-            if res <= 0.5:
-                self.pos[o] = p
-
-    def arc_coords(self, arc_id: int) -> tuple[tuple[float, float], tuple[float, float]]:
-        return self.arcs[self.amap[arc_id]]
-
-
-def rebuild_graph(geo: TripGeometry):
-    """Directed graph of the saved map (same construction as hmm_viterbi.viterbi.load_trip_graph) plus arc id <-> endpoints."""
-    node_id: dict[tuple[float, float], int] = {}
-
-    def nid(p) -> int:
-        return node_id.setdefault((round(p[0], 6), round(p[1], 6)), len(node_id))
-
-    g = nx.DiGraph()
-    for u, v in geo.arcs:
-        g.add_edge(nid(u), nid(v), weight=float(_haversine_m(u[1], u[0], v[1], v[0])))
-    ends: dict[int, tuple[int, int]] = {}
-    for a in sorted(geo.amap):
-        u, v = geo.arc_coords(a)
-        ends[a] = (nid(u), nid(v))
-        g[ends[a][0]][ends[a][1]]["arc_id"] = a
-    nxt = SYNTHETIC_ID0
-    for u, v, data in g.edges(data=True):
-        if "arc_id" not in data:
-            data["arc_id"] = nxt
-            ends[nxt] = (u, v)
-            nxt += 1
-    coords = {i: p for p, i in node_id.items()}
-    return g, ends, coords
-
 
 def repair_with_index(seq: list[int], g: nx.DiGraph, ends: dict, dist: GraphDistanceIndex) -> tuple[list[int], list[int]]:
     """The loop of hmm_viterbi.viterbi.repair_route_gaps, additionally returning the route position of every input arc."""
@@ -287,6 +166,86 @@ def continuity(seq: list[int], ends: dict) -> float:
     return 100.0 * ok / (len(seq) - 1)
 
 
+
+
+# --------------------------------------------------------------------------------------
+# The raw course files (maintainer only): validated location, nothing is taken from the command line
+# --------------------------------------------------------------------------------------
+def raw_file(root: Path, tid: str, ext: str) -> Path:
+    return root / tid / f"{tid}.{ext}"
+
+
+def student_dir_from_env(ids: list[str], environ: Mapping[str, str] | None = None) -> Path | None:
+    """The folder named by PATHSNAP_STUDENT_DIR, or None when the variable is not set.
+    Must be an existing directory that holds <id>/<id>.{track,nodes,arcs,route} for every trip id; each file must be a regular file that
+    stays inside that directory once symbolic links are resolved. Anything else raises Discrepancy (nothing is read or written)."""
+    value = (os.environ if environ is None else environ).get(STUDENT_DIR_ENV, "").strip()
+    if not value:
+        return None
+    root = Path(value).resolve()
+    if not root.is_dir():
+        raise Discrepancy(f"{STUDENT_DIR_ENV} is not an existing directory")
+    for tid in ids:
+        if not cfg.TRIP_ID_PATTERN.match(tid):
+            raise Discrepancy(f"unexpected trip id {tid!r}")
+        for ext in RAW_EXTENSIONS:
+            f = raw_file(root, tid, ext).resolve()
+            if not f.is_file() or not f.is_relative_to(root):
+                raise Discrepancy(f"{STUDENT_DIR_ENV}: expected a regular file {tid}/{tid}.{ext} inside the folder")
+    return root
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_candidates_against_raw(tid: str, trip: pd.DataFrame, root: Path) -> tuple[str, dict]:
+    """The saved candidate table must be a valid output of the project's own candidate_gen on the raw files.
+    Every saved (observation, arc) row is looked up in candidate_gen's output for the 40 nearest midpoints (the project's function,
+    unchanged): the six geometric features, the timestamp and label_y must be equal. And the 10 saved arcs of every fix must have the
+    same sorted midpoint distances as the 10 nearest arcs (so they are a valid choice among equidistant arcs). Returns the check text
+    and, for the console only, how many fixes have the candidate order of the saved table under the SciPy installed here."""
+    n_obs = int(trip["obs_idx"].max()) + 1
+    base = str(root)
+    gen = process_trip_candidates(tid, base_dir=base, k_candidates=KCHECK)
+    cols = ["perp_dist", "proj_ratio", "heading_error", "arc_length", "dist_to_start", "dist_to_end"]
+    merged = trip[["obs_idx", "candidate_arc_id", "timestamp", "label_y", *cols]].merge(
+        gen[["obs_idx", "candidate_arc_id", "timestamp", "label_y", *cols]], on=["obs_idx", "candidate_arc_id"], how="left", suffixes=("", "_gen")
+    )
+    if len(merged) != len(trip) or merged["perp_dist_gen"].isna().any():
+        raise Discrepancy(f"{tid}: {int(merged['perp_dist_gen'].isna().sum())} saved candidate rows are not among candidate_gen's {KCHECK} nearest arcs")
+    for c in cols:
+        if float(np.abs(merged[c] - merged[c + "_gen"]).max()) > 0.0051:
+            raise Discrepancy(f"{tid}: saved feature {c} differs from candidate_gen on the raw files")
+    if not (np.array_equal(merged["label_y"], merged["label_y_gen"]) and np.allclose(merged["timestamp"], merged["timestamp_gen"], atol=1e-6)):
+        raise Discrepancy(f"{tid}: saved label_y or timestamp differs from the raw files")
+    # midpoint ranking, with the same projection and tree as candidate_gen
+    track = pd.read_csv(raw_file(root, tid, "track"), sep=r"\s+", header=None, names=["lon", "lat", "time"])
+    nodes = pd.read_csv(raw_file(root, tid, "nodes"), sep=r"\s+", header=None, names=["lon", "lat"])
+    arcs = pd.read_csv(raw_file(root, tid, "arcs"), sep=r"\s+", header=None, names=["u", "v"])
+    lat_m = cfg.METERS_PER_DEG_LAT
+    lon_m = lat_m * np.cos(np.radians(track["lat"].mean()))
+    nx_, ny_ = nodes["lon"].to_numpy() * lon_m, nodes["lat"].to_numpy() * lat_m
+    mid = np.column_stack([(nx_[arcs["u"]] + nx_[arcs["v"]]) * 0.5, (ny_[arcs["u"]] + ny_[arcs["v"]]) * 0.5])
+    pts = np.column_stack([track["lon"].to_numpy() * lon_m, track["lat"].to_numpy() * lat_m])
+    nearest_d, _ = cKDTree(mid).query(pts, k=K)
+    ids = trip.sort_values(["obs_idx", "candidate_rank"])["candidate_arc_id"].to_numpy().reshape(n_obs, K)
+    saved_d = np.sort(np.hypot(*(mid[ids] - pts[:, None, :]).transpose(2, 0, 1)), axis=1)
+    if not np.allclose(saved_d, nearest_d, atol=1e-6):
+        raise Discrepancy(f"{tid}: the saved candidates are not the 10 nearest arc midpoints on the raw files")
+    first = gen[gen["candidate_rank"] < K].sort_values(["obs_idx", "candidate_rank"])["candidate_arc_id"].to_numpy().reshape(n_obs, K)
+    info = {
+        "n_obs": n_obs,
+        "same_order": int((first == ids).all(axis=1).sum()),
+        "same_set": int((np.sort(first, axis=1) == np.sort(ids, axis=1)).all(axis=1).sum()),
+    }
+    text = (
+        f"saved candidate table = project candidate_gen on the raw files: all {len(trip)} rows have equal geometric features, timestamp and label_y; "
+        f"the {K} saved arcs of all {n_obs} fixes are the {K} nearest arc midpoints (ties between equidistant arcs may be ordered differently)"
+    )
+    return text, info
+
+
 # --------------------------------------------------------------------------------------
 # One trip
 # --------------------------------------------------------------------------------------
@@ -298,175 +257,54 @@ def stage_flags(picked_label: np.ndarray, picked_twin: np.ndarray) -> np.ndarray
     return np.where(picked_label == 1, 0, np.where(picked_twin, 2, 1)).astype(int)
 
 
+def wrong_runs(flags: np.ndarray) -> list[int]:
+    """Lengths of maximal runs of consecutive wrong observations (model_evaluation/analyze_direction_errors.py)."""
+    return [len(x) for x in "".join("1" if f else "0" for f in flags).split("0") if x]
+
+
 def stage_block(label: str, flags: np.ndarray, shown: list[int]) -> dict:
     n = len(flags)
     correct = (flags == 0).astype(int)
     run = np.cumsum(correct)
+    runs = wrong_runs(flags)
     return {
         "label": label,
         "n_correct": int(correct.sum()),
         "accuracy": round(float(correct.sum()) / n, 6),
         "n_wrong": int(n - correct.sum()),
         "n_wrong_reverse_twin": int((flags == 2).sum()),
+        "n_wrong_runs": len(runs),
+        "longest_wrong_run": max(runs) if runs else 0,
         "code": [int(flags[i]) for i in shown],
         "running_correct": [int(run[i]) for i in shown],
     }
 
 
-def build_story_trip(tid: str, trip: pd.DataFrame, hv: dict, da: dict) -> dict:
-    parsed = parse_folium((MAPS / f"trip_{tid}_map.html").read_text(encoding="utf-8"))
-    gps = parsed["gps"]
-    shown = [g[2] for g in gps]
-    n_obs = int(trip["obs_idx"].max()) + 1
-    n_total = int(hv["n_timesteps"])
-    if n_obs != n_total or shown[-1] >= n_obs:
-        raise Discrepancy(f"{tid}: test_features.csv has {n_obs} observations, CSV says {n_total}")
-    mats = {c: cand_matrix(trip, c) for c in ["candidate_arc_id", "prob", "perp_dist", "label_y", "arc_length", "dist_to_start", "dist_to_end"]}
-    checks: list[dict] = []
-
-    def ok(text: str) -> None:
-        checks.append({"check": text, "ok": True})
-
+def points_stages(tid: str, mats: dict[str, np.ndarray], hv: dict, shown: list[int], twin_sig: np.ndarray) -> tuple[dict, dict, list[dict]]:
+    """Nearest-road and classifier stages for ALL observations, from the saved candidate table and the committed model."""
     label, prob = mats["label_y"], mats["prob"]
+    n_obs = label.shape[0]
     rows = np.arange(n_obs)
     clf_pick = prob.argmax(1)  # first maximum, nearest-first order (ties do not occur)
     near_pick = np.zeros(n_obs, dtype=int)
-    twin_sig = twin_of_route_signature(mats)
-
     clf_label = label[rows, clf_pick]
     clf_acc = float(clf_label.mean())
     if abs(clf_acc - float(hv["classifier_only_pointwise_acc"])) > 5.1e-7:
         raise Discrepancy(f"{tid}: re-run classifier accuracy {clf_acc} != saved {hv['classifier_only_pointwise_acc']}")
-    ok(f"classifier-alone accuracy re-run on all {n_obs} observations = results/hmm_vs_classifier_studenttest.csv ({clf_acc:.6f})")
-
-    stages: dict[str, dict] = {
+    checks = [
+        {"check": f"classifier-alone accuracy re-run on all {n_obs} observations = results/hmm_vs_classifier_studenttest.csv ({clf_acc:.6f})", "ok": True},
+        {"check": f"{n_obs} observations, {K} candidates each; nearest road = candidate_rank 0", "ok": True},
+    ]
+    stages = {
         "nearest": stage_block(STAGE_LABELS["nearest"], stage_flags(label[rows, near_pick], twin_sig[rows, near_pick]), shown),
         "classifier": stage_block(STAGE_LABELS["classifier"], stage_flags(clf_label, twin_sig[rows, clf_pick]), shown),
     }
-    ok(f"{n_obs} observations, {K} candidates each; nearest road = candidate_rank 0")
+    return stages, {"clf_pick": clf_pick, "near_pick": near_pick, "clf_label": clf_label}, checks
 
-    full = len(parsed["network"]) < NETWORK_ARC_CAP
-    out: dict = {
-        "schema_version": SCHEMA_VERSION,
-        "id": tid,
-        "level": "full" if full else "points",
-        "n_total": n_obs,
-        "n_shown": len(shown),
-        "step": shown[1] - shown[0] if len(shown) > 1 else 1,
-        "stage_order": ["nearest", "classifier"],
-        "codes": {"ok": 0, "wrong": 1, "wrong_reverse_twin": 2},
-        "scoring": SCORING,
-    }
-    pick_hmm: np.ndarray | None = None
 
-    if full:
-        geo = TripGeometry(tid, parsed, trip, mats)
-        g, ends, coords = rebuild_graph(geo)
-        ids = mats["candidate_arc_id"]
-        order = np.argsort(-prob, axis=1, kind="stable")
-        # The project sorts candidates by probability, highest first, before decoding.
-        cands = [[(int(ids[o, r]), float(prob[o, r]), float(mats["perp_dist"][o, r])) for r in order[o]] for o in range(n_obs)]
-        t0 = trip[trip["candidate_rank"] == 0].sort_values("obs_idx")
-        scale = 111194.93 / cfg.METERS_PER_DEG_LAT
-        gc = (t0["speed_mps"] * np.maximum(t0["delta_t"], 0.1)).to_numpy() * scale
-        gc[0] = 0.0
-        route_ids = {int(a) for a in ids[label == 1]}
-        dist = GraphDistanceIndex(g)
-        ctx = {
-            "trip_id": tid, "candidates_per_t": cands, "timesteps": list(range(n_obs)), "gc_dist": gc,
-            "arc_endpoints": ends, "dist_index": dist, "G": g, "route_arcs": route_ids, "model_name": "tuned",
-        }
-        r = decode_viterbi(ctx)
-        hmm_seq = [int(a) for a in r["predicted_arc_ids"]]
-        clf_seq = [int(ids[o, clf_pick[o]]) for o in range(n_obs)]
-        near_seq = [int(ids[o, 0]) for o in range(n_obs)]
-        if [int(a) for a in r["classifier_only_arc_ids"]] != clf_seq:
-            raise Discrepancy(f"{tid}: classifier sequence differs between the story build and decode_viterbi")
-
-        def close(a: float, b: float, what: str, tol: float = 1e-6) -> None:
-            if abs(a - b) > tol:
-                raise Discrepancy(f"{tid}: re-run {what} {a} != saved {b}")
-
-        close(r["pointwise_accuracy"], float(hv["hmm_pointwise_acc"]), "HMM accuracy", 5e-7)
-        close(r["route_continuity_pct"], float(hv["hmm_continuity_pct"]), "continuity after repair")
-        close(r["pre_repair_route_continuity_pct"], float(hv["pre_repair_hmm_continuity_pct"]), "continuity before repair")
-        close(r["classifier_only_route_continuity_pct"], float(hv["classifier_only_continuity_pct"]), "classifier-only continuity")
-        close(r["n_gaps_repaired"], int(hv["n_gaps_repaired"]), "gaps repaired", 0)
-        close(r["n_gaps_unrepairable"], int(hv["n_gaps_unrepairable"]), "gaps unrepairable", 0)
-        ok(f"HMM re-run on the rebuilt graph = saved: accuracy {r['pointwise_accuracy']:.6f}, continuity {r['route_continuity_pct']:.4f}% after and "
-           f"{r['pre_repair_route_continuity_pct']:.4f}% before repair, gaps repaired {r['n_gaps_repaired']}, unrepairable {r['n_gaps_unrepairable']}")
-        ok(f"classifier-alone continuity re-run = saved ({r['classifier_only_route_continuity_pct']:.4f}%)")
-
-        truth_rev = {(v, u) for u, v in geo.truth}
-        truth_set = set(geo.truth)
-
-        def coords_of(a: int) -> tuple[tuple[float, float], tuple[float, float]]:
-            u, v = ends[a]
-            return coords[u], coords[v]
-
-        def twin_geo(a: int) -> bool:
-            c = coords_of(a)
-            return c not in truth_set and c in truth_rev
-
-        lab_of = {int(ids[o, r]): int(label[o, r]) for o in range(n_obs) for r in range(K)}
-        hmm_label = np.array([lab_of[a] for a in hmm_seq])
-        hmm_flags = stage_flags(hmm_label, np.array([twin_geo(a) for a in hmm_seq]))
-        wrong = int((hmm_flags != 0).sum())
-        close(wrong, int(da["wrong_points"]), "wrong points", 0)
-        close(round((hmm_flags == 2).sum() / max(1, wrong), 4), float(da["wrong_that_are_reverse_twin"]), "reverse-twin share", 5e-5)
-        runs = [len(x) for x in "".join("1" if f else "0" for f in hmm_flags).split("0") if x]
-        close(max(runs) if runs else 0, int(da["longest_wrong_run"]), "longest wrong run", 0)
-        close(len(runs), int(da["wrong_runs"]), "number of wrong runs", 0)
-        ok(f"HMM wrong points ({wrong}), reverse-twin share ({(hmm_flags == 2).sum() / max(1, wrong):.4f}), wrong runs ({len(runs)}) and longest run ({max(runs) if runs else 0}) = results/direction_error_analysis.csv")
-
-        # The signature rule used for nearest and classifier flags must agree with the geometric rule where both can be computed.
-        clf_geo = np.array([twin_geo(a) for a in clf_seq])
-        clf_sig = twin_sig[rows, clf_pick]
-        wrong_clf = clf_label == 0
-        mism = int(((clf_geo != clf_sig) & wrong_clf).sum())
-        if mism > max(1, int(0.005 * wrong_clf.sum())):
-            raise Discrepancy(f"{tid}: twin signature rule disagrees with geometry on {mism} of {int(wrong_clf.sum())} wrong classifier picks")
-        ok(f"reverse-twin signature rule vs geometry on the {int(wrong_clf.sum())} wrong classifier picks: {mism} disagreements")
-
-        repaired, hmm_at_repair = repair_with_index(hmm_seq, g, ends, dist)
-        if repaired != [int(a) for a in r["repaired_route_arc_ids"]]:
-            raise Discrepancy(f"{tid}: repaired route differs between the story build and decode_viterbi")
-        saved_route = [(tuple(u), tuple(v)) for u, v in geo.pred]
-        if [coords_of(a) for a in repaired] != [(u, v) for u, v in saved_route]:
-            raise Discrepancy(f"{tid}: re-run repaired route is not the red route of the saved map")
-        ok(f"repaired route ({len(repaired)} arcs) equals the saved PathSnap route in results/maps arc for arc")
-
-        nodes = NodeTable()
-
-        def route_block(seq: list[int]) -> dict:
-            flat = []
-            for a in seq:
-                u, v = coords_of(a)
-                flat += [nodes.add(u), nodes.add(v)]
-            return {"arcs": flat, "n_arcs": len(seq)}
-
-        hmm_arcs, hmm_at = dedupe(hmm_seq)
-        near_arcs, near_at = dedupe(near_seq)
-        clf_arcs, clf_at = dedupe(clf_seq)
-        stages["hmm"] = stage_block(STAGE_LABELS["hmm"], hmm_flags, shown)
-        stages["repair"] = stage_block(STAGE_LABELS["repair"], hmm_flags, shown)
-        for name, seq, arcs_at, cont in (
-            ("nearest", near_arcs, near_at, continuity(near_seq, ends)),
-            ("classifier", clf_arcs, clf_at, r["classifier_only_route_continuity_pct"]),
-            ("hmm", hmm_arcs, hmm_at, r["pre_repair_route_continuity_pct"]),
-            ("repair", repaired, hmm_at_repair, r["route_continuity_pct"]),
-        ):
-            stages[name]["continuity_pct"] = round(float(cont), 4)
-            stages[name]["route"] = route_block(seq)
-            stages[name]["at"] = [int(arcs_at[i]) for i in shown]
-        out["stage_order"] = ["nearest", "classifier", "hmm", "repair"]
-        pick_hmm = np.array([[int(ids[o, r_]) for r_ in range(K)].index(hmm_seq[o]) for o in range(n_obs)])
-        out["nodes"] = {"lat": nodes.lat, "lon": nodes.lon}
-        cand_geo = (ends, coords, nodes)
-    else:
-        cand_geo = None
-
-    # Decision inspector: about every 10th shown fix, at least 40 per trip.
+def inspector_block(mats: dict[str, np.ndarray], twin_sig: np.ndarray, clf_pick: np.ndarray, shown: list[int], geo: dict | None) -> dict:
+    """Decision inspector: about every 10th shown fix, at least 40 per trip. `geo` (full trips) adds the HMM pick and candidate geometry."""
+    prob = mats["prob"]
     stride = max(1, min(10, len(shown) // 40))
     fixes = shown[::stride]
     emis = np.maximum(prob * np.exp(-(mats["perp_dist"] ** 2) / (2 * cfg.HMM_SIGMA_M**2)), 1e-6)
@@ -476,61 +314,368 @@ def build_story_trip(tid: str, trip: pd.DataFrame, hv: dict, da: dict) -> dict:
             "prob": [round(float(x), 4) for x in prob[o]],
             "emission": [sig6(float(x)) for x in emis[o]],
             "dist_m": [float(x) for x in mats["perp_dist"][o]],
-            "on_route": [int(x) for x in label[o]],
+            "on_route": [int(x) for x in mats["label_y"][o]],
             "reverse_of_route": [int(x) for x in twin_sig[o]],
             "pick_classifier": int(clf_pick[o]),
         }
-        if cand_geo is not None and pick_hmm is not None:
-            ends_, coords_, nodes_ = cand_geo
+        if geo is not None:
             us, vs = [], []
             for r_ in range(K):
-                u, v = ends_[int(mats["candidate_arc_id"][o, r_])]
-                us.append(nodes_.add(coords_[u]))
-                vs.append(nodes_.add(coords_[v]))
-            item["pick_hmm"] = int(pick_hmm[o])
+                u, v = geo["ends"][int(mats["candidate_arc_id"][o, r_])]
+                us.append(geo["nodes"].add(geo["coords"][u]))
+                vs.append(geo["nodes"].add(geo["coords"][v]))
+            item["pick_hmm"] = int(geo["pick_hmm"][o])
             item["u"], item["v"] = us, vs
         insp.append(item)
-    if cand_geo is not None:
-        out["nodes"] = {"lat": cand_geo[2].lat, "lon": cand_geo[2].lon}
-    out["stages"] = stages
-    out["inspector"] = {
-        "k": K, "sigma_m": cfg.HMM_SIGMA_M, "beta_m": cfg.HMM_BETA_M, "emission_formula": EMISSION_FORMULA,
-        "fixes": fixes, "cands": insp,
+    return {"k": K, "sigma_m": cfg.HMM_SIGMA_M, "beta_m": cfg.HMM_BETA_M, "emission_formula": EMISSION_FORMULA, "fixes": fixes, "cands": insp}
+
+
+def build_full_stages(tid: str, trip: pd.DataFrame, mats: dict[str, np.ndarray], parsed: dict, hv: dict, da: dict, root: Path, shown: list[int]) -> dict:
+    """Re-runs the project's pipeline on the raw files and returns everything the "full" level adds. Raises Discrepancy on any difference."""
+    n_obs = int(trip["obs_idx"].max()) + 1
+    checks: list[dict] = []
+
+    def ok(text: str) -> None:
+        checks.append({"check": text, "ok": True})
+
+    def close(a: float, b: float, what: str, tol: float = 1e-6) -> None:
+        if abs(a - b) > tol:
+            raise Discrepancy(f"{tid}: re-run {what} {a} != saved {b}")
+
+    text, info = check_candidates_against_raw(tid, trip, root)
+    ok(text)
+    print(f"    candidate order under SciPy {scipy.__version__}: {info['same_order']} of {info['n_obs']} fixes in the saved order, {info['same_set']} with the saved arc set", flush=True)
+
+    # The project's own pipeline, unchanged: candidates (saved table), classifier, graph from the raw files, great-circle steps from the raw track.
+    saved = trip.drop(columns=["prob"]).copy()
+    with mock.patch.object(viterbi_mod, "extract_features_for_trip", lambda trip_id, base_dir, k_candidates=K: saved.copy()):
+        ctx = prepare_trip_context(tid, base_dir=str(root), model_path=cfg.TUNED_MODEL_PATH)
+    r = decode_viterbi(ctx)
+    ends: dict[int, tuple[int, int]] = ctx["arc_endpoints"]
+    g: nx.DiGraph = ctx["G"]
+    dist: GraphDistanceIndex = ctx["dist_index"]
+    nodes_df = pd.read_csv(raw_file(root, tid, "nodes"), sep=r"\s+", header=None, names=["lon", "lat"])
+    coords = {i: (float(la), float(lo)) for i, (lo, la) in enumerate(zip(nodes_df["lon"], nodes_df["lat"], strict=True))}
+    route_file = pd.read_csv(raw_file(root, tid, "route"), sep=r"\s+", header=None, names=["arc_id"])["arc_id"].tolist()
+    route_set = set(route_file)
+    ids = mats["candidate_arc_id"]
+    if route_set != {int(a) for a in ctx["route_arcs"]} or any((int(a) in route_set) != bool(y) for a, y in zip(ids.ravel(), mats["label_y"].ravel(), strict=True)):
+        raise Discrepancy(f"{tid}: route file and saved labels disagree")
+    # The context the project built must carry the saved candidates and the same probabilities as the story's scoring.
+    for o in range(n_obs):
+        got = {int(a): p for a, p, _ in ctx["candidates_per_t"][o]}
+        if set(got) != {int(a) for a in ids[o]} or any(abs(got[int(a)] - float(mats["prob"][o, j])) > 1e-9 for j, a in enumerate(ids[o])):
+            raise Discrepancy(f"{tid}: pipeline context differs from the saved candidate table at observation {o}")
+    ok(f"pipeline context built by the project's prepare_trip_context from the raw files: candidates and classifier probabilities of all {n_obs} fixes equal the saved table")
+
+    hmm_seq = [int(a) for a in r["predicted_arc_ids"]]
+    clf_seq = [int(a) for a in r["classifier_only_arc_ids"]]
+    near_seq = [int(ids[o, 0]) for o in range(n_obs)]
+    close(r["pointwise_accuracy"], float(hv["hmm_pointwise_acc"]), "HMM accuracy", 5e-7)
+    close(r["classifier_only_pointwise_accuracy"], float(hv["classifier_only_pointwise_acc"]), "classifier accuracy", 5e-7)
+    close(r["route_continuity_pct"], float(hv["hmm_continuity_pct"]), "continuity after repair")
+    close(r["pre_repair_route_continuity_pct"], float(hv["pre_repair_hmm_continuity_pct"]), "continuity before repair")
+    close(r["classifier_only_route_continuity_pct"], float(hv["classifier_only_continuity_pct"]), "classifier-only continuity")
+    close(r["n_gaps_repaired"], int(hv["n_gaps_repaired"]), "gaps repaired", 0)
+    close(r["n_gaps_unrepairable"], int(hv["n_gaps_unrepairable"]), "gaps unrepairable", 0)
+    close(r["n_timesteps"], int(hv["n_timesteps"]), "number of observations", 0)
+    ok(f"HMM re-run on the raw course files = saved: accuracy {r['pointwise_accuracy']:.6f}, continuity {r['route_continuity_pct']:.4f}% after and "
+       f"{r['pre_repair_route_continuity_pct']:.4f}% before repair, gaps repaired {r['n_gaps_repaired']}, unrepairable {r['n_gaps_unrepairable']}")
+    ok(f"classifier-alone continuity re-run = saved ({r['classifier_only_route_continuity_pct']:.4f}%)")
+
+    # Reverse twins and wrong runs, by the rule of model_evaluation/analyze_direction_errors.py (node ids of the raw network).
+    reverse_twins = {(v, u) for u, v in (ends[a] for a in route_set)}
+
+    def flags_of(seq: list[int]) -> np.ndarray:
+        return np.array([0 if a in route_set else (2 if ends[a] in reverse_twins else 1) for a in seq], dtype=int)
+
+    hmm_flags, clf_flags, near_flags = flags_of(hmm_seq), flags_of(clf_seq), flags_of(near_seq)
+    wrong = int((hmm_flags != 0).sum())
+    runs = wrong_runs(hmm_flags)
+    close(wrong, int(da["wrong_points"]), "wrong points", 0)
+    close(round((hmm_flags == 2).sum() / max(1, wrong), 4), float(da["wrong_that_are_reverse_twin"]), "reverse-twin share", 5e-5)
+    close(max(runs) if runs else 0, int(da["longest_wrong_run"]), "longest wrong run", 0)
+    close(len(runs), int(da["wrong_runs"]), "number of wrong runs", 0)
+    ok(f"HMM wrong points ({wrong}), reverse-twin share ({(hmm_flags == 2).sum() / max(1, wrong):.4f}), wrong runs ({len(runs)}) and longest run ({max(runs) if runs else 0}) = results/direction_error_analysis.csv")
+
+    # Routes in the saved map: reference route (route file order) and PathSnap route (repaired) must be the saved polylines, arc for arc.
+    def coords_of(a: int) -> tuple[tuple[float, float], tuple[float, float]]:
+        u, v = ends[a]
+        return coords[u], coords[v]
+
+    def rounded(pairs) -> list:
+        return [(tuple(round(x, 6) for x in u), tuple(round(x, 6) for x in v)) for u, v in pairs]
+
+    repaired, hmm_at_repair = repair_with_index(hmm_seq, g, ends, dist)
+    if repaired != [int(a) for a in r["repaired_route_arc_ids"]]:
+        raise Discrepancy(f"{tid}: repaired route differs between the story build and decode_viterbi")
+    if rounded(coords_of(a) for a in repaired) != rounded(pair_up(parsed["pred_flat"])):
+        raise Discrepancy(f"{tid}: re-run repaired route is not the red route of the saved map")
+    ok(f"repaired route ({len(repaired)} arcs) equals the saved PathSnap route in results/maps arc for arc")
+    if rounded(coords_of(a) for a in route_file) != rounded(pair_up(parsed["truth_flat"])):
+        raise Discrepancy(f"{tid}: route file is not the green reference route of the saved map")
+    ok(f"reference route ({len(route_file)} arcs) of the raw route file equals the saved reference route in results/maps arc for arc")
+    track = pd.read_csv(raw_file(root, tid, "track"), sep=r"\s+", header=None, names=["lon", "lat", "time"])
+    for lat, lon, i, _, _ in parsed["gps"]:
+        if (round(float(track["lat"].iloc[i]), 6), round(float(track["lon"].iloc[i]), 6)) != (round(lat, 6), round(lon, 6)):
+            raise Discrepancy(f"{tid}: GPS point {i} of the saved map is not the raw track point")
+    ok(f"the {len(parsed['gps'])} GPS points shown in the saved map equal the raw track points")
+
+    # The earlier signature rule (used by the published-file verification without raw data) must agree with the project's rule.
+    twin_sig = twin_of_route_signature(mats)
+    rows = np.arange(n_obs)
+    clf_pick = mats["prob"].argmax(1)
+    sig_flags = stage_flags(mats["label_y"][rows, clf_pick], twin_sig[rows, clf_pick])
+    near_sig = stage_flags(mats["label_y"][rows, 0], twin_sig[rows, 0])
+    if not (np.array_equal(sig_flags, clf_flags) and np.array_equal(near_sig, near_flags)):
+        raise Discrepancy(f"{tid}: reverse-twin signature rule differs from the project's rule on {int((sig_flags != clf_flags).sum() + (near_sig != near_flags).sum())} fixes")
+    ok(f"reverse-twin signature rule (saved features only) = the project's node rule on all {n_obs} classifier and nearest-road picks")
+
+    nodes = NodeTable()
+
+    def route_block(seq: list[int]) -> dict:
+        flat: list[int] = []
+        for a in seq:
+            u, v = coords_of(a)
+            flat += [nodes.add(u), nodes.add(v)]
+        return {"arcs": flat, "n_arcs": len(seq)}
+
+    hmm_arcs, hmm_at = dedupe(hmm_seq)
+    near_arcs, near_at = dedupe(near_seq)
+    clf_arcs, clf_at = dedupe(clf_seq)
+    blocks = {
+        "nearest": (near_flags, near_arcs, near_at, continuity(near_seq, ends)),
+        "classifier": (clf_flags, clf_arcs, clf_at, r["classifier_only_route_continuity_pct"]),
+        "hmm": (hmm_flags, hmm_arcs, hmm_at, r["pre_repair_route_continuity_pct"]),
+        "repair": (hmm_flags, repaired, hmm_at_repair, r["route_continuity_pct"]),
     }
+    stages: dict[str, dict] = {}
+    for name, (flags, arcs, at, cont) in blocks.items():
+        st = stage_block(STAGE_LABELS[name], flags, shown)
+        st["continuity_pct"] = round(float(cont), 4)
+        st["route"] = route_block(arcs)
+        st["at"] = [int(at[i]) for i in shown]
+        stages[name] = st
+    stages["repair"]["n_gaps_repaired"] = int(r["n_gaps_repaired"])
+    stages["repair"]["n_gaps_unrepairable"] = int(r["n_gaps_unrepairable"])
+    pick_hmm = np.array([[int(ids[o, r_]) for r_ in range(K)].index(hmm_seq[o]) for o in range(n_obs)])
+    source = {
+        "raw_files_sha256": {ext: sha256_file(raw_file(root, tid, ext)) for ext in RAW_EXTENSIONS},
+        "n_nodes": int(len(nodes_df)),
+        "n_arcs": int(len(ends)),
+        "candidates": "results/test_features.csv (the saved candidate table), checked against candidate_gen on the raw files",
+    }
+    return {"stages": stages, "nodes": nodes, "geo": {"ends": ends, "coords": coords, "nodes": nodes, "pick_hmm": pick_hmm}, "checks": checks, "source": source, "clf_pick": clf_pick}
+
+
+def build_story_trip(tid: str, trip: pd.DataFrame, hv: dict, da: dict, root: Path | None) -> dict:
+    """One story document. With `root` (raw files) the level is "full" and every HMM-derived number is re-run and verified; without it
+    only the nearest-road and classifier stages can be built ("points")."""
+    parsed = parse_folium((MAPS / f"trip_{tid}_map.html").read_text(encoding="utf-8"))
+    shown = [g[2] for g in parsed["gps"]]
+    n_obs = int(trip["obs_idx"].max()) + 1
+    if n_obs != int(hv["n_timesteps"]) or shown[-1] >= n_obs:
+        raise Discrepancy(f"{tid}: test_features.csv has {n_obs} observations, CSV says {hv['n_timesteps']}")
+    mats = {c: cand_matrix(trip, c) for c in ["candidate_arc_id", "prob", "perp_dist", "label_y", "arc_length", "dist_to_start", "dist_to_end"]}
+    twin_sig = twin_of_route_signature(mats)
+    stages, picks, checks = points_stages(tid, mats, hv, shown, twin_sig)
+    out: dict = {
+        "schema_version": SCHEMA_VERSION,
+        "id": tid,
+        "level": "points",
+        "n_total": n_obs,
+        "n_shown": len(shown),
+        "step": shown[1] - shown[0] if len(shown) > 1 else 1,
+        "stage_order": ["nearest", "classifier"],
+        "codes": {"ok": 0, "wrong": 1, "wrong_reverse_twin": 2},
+        "scoring": SCORING,
+    }
+    geo = None
+    if root is not None:
+        full = build_full_stages(tid, trip, mats, parsed, hv, da, root, shown)
+        stages = full["stages"]
+        geo = full["geo"]
+        checks += full["checks"]
+        out["level"] = "full"
+        out["stage_order"] = ["nearest", "classifier", "hmm", "repair"]
+        out["source"] = full["source"]
+    insp = inspector_block(mats, twin_sig, picks["clf_pick"], shown, geo)
+    if geo is not None:
+        out["nodes"] = {"lat": geo["nodes"].lat, "lon": geo["nodes"].lon}
+    out["stages"] = stages
+    out["inspector"] = insp
     out["verification"] = checks
     return out
 
 
-def build_all() -> dict[str, str]:
+def inputs(only: list[str] | None = None) -> tuple[dict, dict, pd.DataFrame]:
     hv = {r["trip_id"]: r for r in read_csv("hmm_vs_classifier_studenttest.csv")}
     da = {r["trip_id"]: r for r in read_csv("direction_error_analysis.csv") if r["partition"] == "student_test"}
-    te = score_test_features()
+    return hv, da, score_test_features()
+
+
+def check_mean(docs: list[dict]) -> None:
+    mean = float(np.mean([d["stages"]["classifier"]["accuracy"] for d in docs]))
+    if abs(mean * 100 - 86.3226) > 5e-4:
+        raise Discrepancy(f"mean classifier accuracy over the ten trips {mean * 100:.4f} != 86.3226 (README 86.3)")
+    hmm = [d["stages"]["hmm"]["accuracy"] for d in docs if "hmm" in d["stages"]]
+    if len(hmm) == len(docs) and abs(float(np.mean(hmm)) * 100 - 88.8586) > 5e-4:
+        raise Discrepancy(f"mean HMM accuracy over the ten trips {float(np.mean(hmm)) * 100:.4f} != 88.8586 (README 88.9)")
+
+
+def build_all(root: Path) -> dict[str, str]:
+    """Maintainer build: re-runs the pipeline on the raw files for every trip. {relative path: text}."""
+    hv, da, te = inputs()
     files: dict[str, str] = {}
+    docs: list[dict] = []
     for tid in sorted(hv):
+        print(f"  {tid} ...", flush=True)
         trip = te[te["trip_id"] == tid].reset_index(drop=True)
-        doc = build_story_trip(tid, trip, hv[tid], da[tid])
+        doc = build_story_trip(tid, trip, hv[tid], da[tid], root)
         text = dumps(doc)
         if len(text.encode()) > MAX_STORY_BYTES:
             raise Discrepancy(f"story/{tid}.json is {len(text.encode())} bytes, over {MAX_STORY_BYTES}")
         files[f"story/{tid}.json"] = text
-    mean = float(np.mean([json.loads(t)["stages"]["classifier"]["accuracy"] for t in files.values()]))
-    if abs(mean * 100 - 86.3226) > 5e-4:
-        raise Discrepancy(f"mean classifier accuracy over the ten trips {mean * 100:.4f} != 86.3226 (README 86.3)")
+        docs.append(doc)
+    check_mean(docs)
     return files
 
 
+# --------------------------------------------------------------------------------------
+# Verification of the committed files (no raw data: this is what CI runs)
+# --------------------------------------------------------------------------------------
+def verify_published(story_dir: Path) -> list[str]:
+    """Problems found in the committed story files (empty list = all good). Needs only the repository."""
+    hv, da, te = inputs()
+    problems: list[str] = []
+    paths = sorted(story_dir.glob("*.json"))
+    if [p.stem for p in paths] != sorted(hv):
+        return [f"story files {[p.stem for p in paths]} are not exactly the ten student-test trips"]
+    docs: list[dict] = []
+    for p in paths:
+        tid = p.stem
+        d = json.loads(p.read_text(encoding="utf-8"))
+        docs.append(d)
+        trip = te[te["trip_id"] == tid].reset_index(drop=True)
+        parsed = parse_folium((MAPS / f"trip_{tid}_map.html").read_text(encoding="utf-8"))
+        shown = [g[2] for g in parsed["gps"]]
+        mats = {c: cand_matrix(trip, c) for c in ["candidate_arc_id", "prob", "perp_dist", "label_y", "arc_length", "dist_to_start", "dist_to_end"]}
+        twin_sig = twin_of_route_signature(mats)
+        stages, picks, _ = points_stages(tid, mats, hv[tid], shown, twin_sig)
+
+        found: list[str] = []
+        bad = found.append
+
+        if d.get("schema_version") != SCHEMA_VERSION or d.get("id") != tid:
+            bad("schema_version or id")
+        if d["n_total"] != len(trip) // K or d["n_shown"] != len(shown):
+            bad("n_total or n_shown")
+        want_order = ["nearest", "classifier", "hmm", "repair"] if d["level"] == "full" else ["nearest", "classifier"]
+        if d["level"] not in ("full", "points") or d["stage_order"] != want_order or list(d["stages"]) != want_order:
+            bad("level and stages do not match")
+            problems += [f"{tid}: {x}" for x in found]
+            continue
+        # nearest and classifier stages and the inspector are recomputed from the saved candidates and the committed model
+        for name in ("nearest", "classifier"):
+            got, want = d["stages"][name], stages[name]
+            for key in ("label", "n_correct", "accuracy", "n_wrong", "n_wrong_reverse_twin", "n_wrong_runs", "longest_wrong_run", "code", "running_correct"):
+                if got[key] != want[key]:
+                    bad(f"stage {name}: {key} differs from the recomputed value")
+        insp = inspector_block(mats, twin_sig, picks["clf_pick"], shown, None)
+        if d["inspector"]["fixes"] != insp["fixes"]:
+            bad("inspector fixes")
+        for got, want in zip(d["inspector"]["cands"], insp["cands"], strict=False):
+            for key, value in want.items():
+                if got.get(key) != value:
+                    bad(f"inspector: {key} differs from the recomputed value")
+                    break
+        if d["level"] == "full":
+            found += verify_full(d, hv[tid], da[tid], shown)
+        if not d.get("verification") or not all(c["ok"] for c in d["verification"]):
+            bad("verification log is empty or has a failed check")
+        problems += [f"{tid}: {x}" for x in found]
+    try:
+        check_mean(docs)
+    except Discrepancy as e:
+        problems.append(str(e))
+    return problems
+
+
+def verify_full(d: dict, hv: dict, da: dict, shown: list[int]) -> list[str]:
+    """Checks of the HMM and repair stages of a published "full" file against the saved CSVs and against itself."""
+    p: list[str] = []
+    tid = d["id"]
+    hmm, rep, clf, near = d["stages"]["hmm"], d["stages"]["repair"], d["stages"]["classifier"], d["stages"]["nearest"]
+
+    def close(a: float, b: float, what: str, tol: float = 5e-5) -> None:
+        if abs(a - b) > tol:
+            p.append(f"{what}: {a} != saved {b}")
+
+    close(hmm["accuracy"], float(hv["hmm_pointwise_acc"]), "HMM accuracy", 5e-7)
+    close(rep["accuracy"], float(hv["hmm_pointwise_acc"]), "accuracy after repair", 5e-7)
+    close(hmm["continuity_pct"], float(hv["pre_repair_hmm_continuity_pct"]), "continuity before repair")
+    close(rep["continuity_pct"], float(hv["hmm_continuity_pct"]), "continuity after repair")
+    close(clf["continuity_pct"], float(hv["classifier_only_continuity_pct"]), "classifier-only continuity")
+    close(rep["n_gaps_repaired"], int(hv["n_gaps_repaired"]), "gaps repaired", 0)
+    close(rep["n_gaps_unrepairable"], int(hv["n_gaps_unrepairable"]), "gaps unrepairable", 0)
+    close(hmm["n_wrong"], int(da["wrong_points"]), "wrong points", 0)
+    close(hmm["n_wrong_reverse_twin"] / max(1, hmm["n_wrong"]), float(da["wrong_that_are_reverse_twin"]), "reverse-twin share")
+    close(hmm["n_wrong_runs"], int(da["wrong_runs"]), "wrong runs", 0)
+    close(hmm["longest_wrong_run"], int(da["longest_wrong_run"]), "longest wrong run", 0)
+    if not (hmm["code"] == rep["code"] and hmm["running_correct"] == rep["running_correct"] and hmm["n_correct"] == rep["n_correct"]):
+        p.append("hmm and repair stages disagree about the per-fix result (repair never changes it)")
+    n_nodes = len(d["nodes"]["lat"])
+    if n_nodes != len(d["nodes"]["lon"]):
+        p.append("node table lat/lon lengths differ")
+    for name, st in d["stages"].items():
+        arcs = st["route"]["arcs"]
+        if len(arcs) != 2 * st["route"]["n_arcs"] or not all(0 <= i < n_nodes for i in arcs):
+            p.append(f"stage {name}: route arcs malformed")
+        if len(st["at"]) != len(shown) or any(not 0 <= x < st["route"]["n_arcs"] for x in st["at"]) or any(b < a for a, b in zip(st["at"], st["at"][1:], strict=False)):
+            p.append(f"stage {name}: 'at' malformed")
+    pairs = list(zip(rep["route"]["arcs"][0::2], rep["route"]["arcs"][1::2], strict=True))
+    ok = sum(1 for x, y in zip(pairs, pairs[1:], strict=False) if x == y or x[1] == y[0])
+    close(100 * ok / (len(pairs) - 1), rep["continuity_pct"], "continuity recomputed from the published repaired route", 5e-5)
+    # the arc the HMM chose at an inspected fix is the arc the stage route is at for that fix
+    pos = {idx: i for i, idx in enumerate(shown)}
+    arcs = hmm["route"]["arcs"]
+    for fix, c in zip(d["inspector"]["fixes"], d["inspector"]["cands"], strict=True):
+        k = hmm["at"][pos[fix]]
+        if (arcs[2 * k], arcs[2 * k + 1]) != (c["u"][c["pick_hmm"]], c["v"][c["pick_hmm"]]):
+            p.append(f"inspector pick_hmm at fix {fix} is not the stage arc")
+        if (hmm["code"][pos[fix]] == 0) != bool(c["on_route"][c["pick_hmm"]]):
+            p.append(f"inspector pick_hmm at fix {fix}: on_route disagrees with the stage code")
+    if near["n_correct"] > clf["n_correct"]:
+        p.append("nearest road is better than the classifier")
+    if set(d.get("source", {}).get("raw_files_sha256", {})) != set(RAW_EXTENSIONS):
+        p.append(f"{tid}: source.raw_files_sha256 missing")
+    return p
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Build the story data (per-stage per-fix results and decision inspector).")
-    ap.add_argument("--check", action="store_true", help="do not write; exit 1 if the files on disk differ from a fresh build")
+    ap = argparse.ArgumentParser(description="Build (maintainer, needs PATHSNAP_STUDENT_DIR) or verify (--check) the story data.")
+    ap.add_argument("--check", action="store_true", help="do not write; exit 1 if the committed files are inconsistent (with PATHSNAP_STUDENT_DIR: if they differ from a fresh build)")
     args = ap.parse_args(argv)
     out = OUT  # fixed location inside the repository: no user-supplied path reaches the file system
+    story_dir = out / "story"
     try:
-        files = build_all()
+        hv_ids = sorted(r["trip_id"] for r in read_csv("hmm_vs_classifier_studenttest.csv"))
+        root = student_dir_from_env(hv_ids)
+        if root is None:
+            if not args.check:
+                print(f"DISCREPANCY: writing story files needs the raw course files: set {STUDENT_DIR_ENV} to the student_test folder (maintainer step). Use --check to verify the committed files.", file=sys.stderr)
+                return 2
+            problems = verify_published(story_dir)
+            for x in problems:
+                print(f"PROBLEM: {x}")
+            print("committed story files verified (no raw data)" if not problems else f"{len(problems)} problems")
+            return 1 if problems else 0
+        files = build_all(root)
     except Discrepancy as e:
         print(f"DISCREPANCY: {e}", file=sys.stderr)
         return 2
     if args.check:
-        disk = {p.relative_to(out).as_posix() for p in (out / "story").glob("*.json")}
+        disk = {p.relative_to(out).as_posix() for p in story_dir.glob("*.json")}
         bad = sorted(set(files) ^ disk) + [rel for rel, text in files.items() if (out / rel).exists() and (out / rel).read_text(encoding="utf-8") != text]
         print("up to date" if not bad else f"out of date: {bad}")
         return 1 if bad else 0
@@ -538,7 +683,7 @@ def main(argv: list[str] | None = None) -> int:
         p = out / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
-    print(f"wrote {len(files)} files, {sum(len(t.encode()) for t in files.values()):,} bytes to {out / 'story'}")
+    print(f"wrote {len(files)} files, {sum(len(t.encode()) for t in files.values()):,} bytes to {story_dir}")
     for rel, text in sorted(files.items()):
         print(f"  {rel:24s} {len(text.encode()):>9,}")
     return 0
