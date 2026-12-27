@@ -665,9 +665,12 @@ def story_summary(story: dict[str, tuple[dict, str]], checks: list) -> dict:
     block: dict = {
         "levels": {"full": full, "points": points},
         "mean_of_trips_pct": {"nearest_road_accuracy": mean_pct(sorted(docs), "nearest"), "classifier_accuracy": mean_pct(sorted(docs), "classifier")},
-        "full_trips_mean_of_trips_pct": {s: mean_pct(full, s) for s in ("nearest", "classifier", "hmm")},
+        "full_trips_mean_of_trips_pct": {s: mean_pct(full, s) for s in ("nearest", "classifier", "hmm")} if full else {},
         "note": "Re-run of the saved pipeline (docs/11-story-data-feasibility.md). The classifier stage reproduces the saved per-trip numbers for all "
-        "ten trips; the HMM and repair stages reproduce them exactly for the two trips in levels.full and are not published for the others.",
+        "ten trips. The HMM and repair stages were re-run from the raw course files and reproduce every saved number exactly for the trips in "
+        "levels.full; a trip that does not reproduce exactly is not upgraded and stays at level points (stages nearest and classifier only)."
+        if full
+        else "Re-run of the saved pipeline (docs/11-story-data-feasibility.md): only the nearest-road and classifier stages are published.",
     }
     for tid in sorted(docs):
         for c in docs[tid]["verification"]:

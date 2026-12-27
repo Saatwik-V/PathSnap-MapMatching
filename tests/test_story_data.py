@@ -7,6 +7,7 @@ import gzip
 import hashlib
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -38,10 +39,10 @@ FULL = {t for t, d in STORY.items() if d["level"] == "full"}
 STAGES_FULL = ["nearest", "classifier", "hmm", "repair"]
 
 
-def test_story_exists_for_exactly_the_student_test_trips_and_levels_follow_the_network():
+def test_story_exists_for_exactly_the_student_test_trips_and_all_ten_are_full():
     assert set(STORY) == set(HV) and len(STORY) == 10
-    # "full" only where the saved map holds the complete network (the rebuilt graph is then exact)
-    assert FULL == {t for t in STORY if not TRIPS[t]["network"]["sampled"]} == {"00000007", "00000052"}
+    # "full" = the HMM and repair stages were re-run from the raw course files and reproduced every saved number exactly
+    assert FULL == set(STORY)
     for tid, d in STORY.items():
         assert d["schema_version"] == 1 and d["id"] == tid
         assert d["stage_order"] == (STAGES_FULL if tid in FULL else ["nearest", "classifier"])
@@ -111,8 +112,36 @@ def test_hmm_and_repair_reproduce_the_saved_numbers_exactly(tid):
     assert clf["continuity_pct"] == pytest.approx(float(h["classifier_only_continuity_pct"]), abs=5e-5)
     assert hmm["n_wrong"] == int(a["wrong_points"]) == m["wrong_points"]
     assert hmm["n_wrong_reverse_twin"] / max(1, hmm["n_wrong"]) == pytest.approx(float(a["wrong_that_are_reverse_twin"]), abs=5e-5)
-    # longest and number of runs of wrong fixes, counted over all observations in the build; here at least the sanity bound
-    assert hmm["n_wrong"] >= int(a["longest_wrong_run"])
+    # runs of wrong fixes are counted over ALL observations (the project's definition), additive fields since the raw-data build
+    assert hmm["n_wrong_runs"] == rep["n_wrong_runs"] == int(a["wrong_runs"])
+    assert hmm["longest_wrong_run"] == rep["longest_wrong_run"] == int(a["longest_wrong_run"])
+    assert rep["n_gaps_repaired"] == int(h["n_gaps_repaired"]) and rep["n_gaps_unrepairable"] == int(h["n_gaps_unrepairable"])
+    assert hmm["n_wrong"] >= hmm["longest_wrong_run"]
+
+
+def test_headline_hmm_figure_is_reproduced_over_all_ten_trips():
+    """README 88.9% (88.8586 unrounded) and the continuity and repair figures, recomputed from the published HMM stages of all ten trips."""
+    docs = [STORY[t] for t in sorted(STORY)]
+    assert len(docs) == 10 and all(d["level"] == "full" for d in docs)
+    mean = lambda xs: sum(xs) / len(xs)  # noqa: E731
+    hmm_acc = 100 * mean([d["stages"]["hmm"]["accuracy"] for d in docs])
+    assert hmm_acc == pytest.approx(88.8586, abs=5e-4) and round(hmm_acc, 1) == 88.9
+    assert 100 * mean([d["stages"]["classifier"]["accuracy"] for d in docs]) == pytest.approx(86.3226, abs=5e-4)
+    assert mean([d["stages"]["hmm"]["continuity_pct"] for d in docs]) == pytest.approx(90.4388, abs=5e-4)
+    assert mean([d["stages"]["repair"]["continuity_pct"] for d in docs]) == pytest.approx(99.0058, abs=5e-4)
+    assert mean([d["stages"]["classifier"]["continuity_pct"] for d in docs]) == pytest.approx(76.8196, abs=5e-4)
+    assert sum(d["stages"]["repair"]["n_gaps_repaired"] for d in docs) == 1639
+    assert sum(d["stages"]["repair"]["n_gaps_unrepairable"] for d in docs) == 64
+    assert sum(d["stages"]["hmm"]["n_wrong"] for d in docs) == 2393  # docs/06: 2,393 of 19,160 points
+    assert sum(d["n_total"] for d in docs) == 19160
+    # the same figures as scripts/verify_headline_numbers.py computes from the saved CSVs
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import verify_headline_numbers as vh
+
+    saved = vh.compute()
+    assert hmm_acc == pytest.approx(saved["hmm_acc"], abs=5e-4)
+    assert mean([d["stages"]["repair"]["continuity_pct"] for d in docs]) == pytest.approx(saved["hmm_cont_repaired"], abs=5e-4)
+    assert sum(d["stages"]["repair"]["n_gaps_repaired"] for d in docs) == saved["gaps_repaired_total"]
 
 
 @pytest.mark.parametrize("tid", sorted(FULL))
@@ -204,6 +233,7 @@ def test_index_summary_and_manifest_agree_with_the_story_files():
     assert SUMMARY["story"]["levels"] == {"full": sorted(FULL), "points": sorted(set(STORY) - FULL)}
     assert all(c["ok"] for c in SUMMARY["verification"])
     assert any(c["check"].startswith("story 00000052: HMM re-run") for c in SUMMARY["verification"])
+    assert sum(c["check"].endswith("= the saved route in results/maps arc for arc") or "equals the saved PathSnap route" in c["check"] for c in SUMMARY["verification"]) == 10
 
 
 def test_payload_budgets():
@@ -211,7 +241,7 @@ def test_payload_budgets():
     for tid in STORY:
         raw = (DATA / f"story/{tid}.json").read_bytes()
         total += len(raw)
-        assert len(raw) < 400_000 and len(gzip.compress(raw)) < 100_000
+        assert len(raw) < 150_000 and len(gzip.compress(raw)) < 100_000
         # a client that loads trip + story still stays far below 4 MB and about 400 KB gzipped
         trip = (DATA / f"trips/{tid}.json").read_bytes()
         assert len(raw) + len(trip) < 4_000_000 and len(gzip.compress(raw)) + len(gzip.compress(trip)) < 400_000
@@ -223,13 +253,22 @@ def test_old_trip_files_have_no_story_fields():
         assert not ({"stages", "inspector", "story"} & set(t))
 
 
-def test_build_story_check_is_clean():
-    """The files on disk are exactly what a fresh deterministic build produces (needs numpy, pandas, scikit-learn, networkx)."""
-    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "build_story_data.py"), "--check"], capture_output=True, text=True, timeout=600)
+def test_build_story_check_is_clean_without_raw_data():
+    """CI mode: no raw course files, the committed files are the source of truth and are verified (needs numpy, pandas, scikit-learn, networkx)."""
+    env = {k: v for k, v in os.environ.items() if k != "PATHSNAP_STUDENT_DIR"}
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "build_story_data.py"), "--check"], capture_output=True, text=True, timeout=600, env=env)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "up to date" in r.stdout
+    assert "verified (no raw data)" in r.stdout
 
 
 def test_build_replay_check_is_clean():
     r = subprocess.run([sys.executable, str(ROOT / "scripts" / "build_replay_data.py"), "--check"], capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("tid", sorted(STORY))
+def test_published_file_records_the_raw_input_hashes_not_the_files(tid):
+    src = STORY[tid]["source"]
+    assert set(src["raw_files_sha256"]) == {"track", "nodes", "arcs", "route"}
+    assert all(len(h) == 64 and set(h) <= set("0123456789abcdef") for h in src["raw_files_sha256"].values())
+    assert src["n_arcs"] > 0 and src["n_nodes"] > 0

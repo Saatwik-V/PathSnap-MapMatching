@@ -35,7 +35,8 @@ secrets:  ## offline secret scan
 
 check: lint typecheck secrets test  ## everything CI runs
 
-story-data:  ## rebuild the story data (re-runs the saved pipeline where it can be verified), then index.json and summary.json
+story-data:  ## maintainer: rebuild the story data from the raw course files (PATHSNAP_STUDENT_DIR=.../student_test), then index.json and summary.json
+	@test -n "$$PATHSNAP_STUDENT_DIR" || { echo "set PATHSNAP_STUDENT_DIR to the course folder student_test"; exit 2; }
 	$(BIN)/python scripts/build_story_data.py
 	$(BIN)/python scripts/build_replay_data.py
 

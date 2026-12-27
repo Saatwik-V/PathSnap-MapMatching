@@ -43,6 +43,12 @@ def test_secret_scan_bites_on_planted_secrets(tmp_path):
     assert run().returncode == 0  # reading from the environment and obvious placeholders are fine
 
 
+def test_no_raw_course_files_are_tracked():
+    """The raw course data (.track/.nodes/.arcs/.route, 'Student folder/') must never be committed; only hashes of them are published."""
+    bad = [f for f in tracked_files() if re.search(r"\.(track|nodes|arcs|route)$", f) or f.startswith(("Student folder/", "PathSnap_student_materials/"))]
+    assert bad == []
+
+
 def test_no_junk_or_secret_files_are_tracked():
     bad = [f for f in tracked_files() if re.search(r"(\.DS_Store|__pycache__|\.pyc$|\.o$|\.so$|(^|/)\.env($|\.)|\.pem$|\.key$)", f)]
     assert bad == []
