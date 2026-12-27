@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { decodeTrip } from '../src/lib/decode';
-import { analyseTrip, snapStats } from '../src/lib/analysis';
+import { analyseTrip } from '../src/lib/analysis';
 import { formatRoute, parseHash } from '../src/lib/router';
-import { buildTourSteps, findTwinCluster } from '../src/lib/tour';
+import { findTwinCluster } from '../src/lib/tour';
 import { polyline, readData, tinyTrip } from './helpers';
 
 /** Arcs along a line with the given classes; arc k runs from lat 10 + k*0.001 to 10 + (k+1)*0.001. */
@@ -49,51 +49,6 @@ describe('twin cluster finder', () => {
     expect(w).toBeLessThan(e);
     expect(s).toBeGreaterThanOrEqual(t.bbox[0]);
     expect(n).toBeLessThanOrEqual(t.bbox[2]);
-  });
-});
-
-describe('tour steps', () => {
-  const facts = { snapMedian: 6.2, snapMax: 41.7 };
-  it('gives the default trip a full tour of seven steps that ends at the explainer', () => {
-    const t = decodeTrip(readData('trips/00000007.json'));
-    const a = analyseTrip(t);
-    const st = snapStats(a, t.gps.count);
-    const steps = buildTourSteps(t, a.twinCluster, { snapMedian: st.median, snapMax: st.max });
-    expect(steps.map((s) => s.id)).toEqual(['noisy', 'matched', 'truth', 'twin', 'snap', 'metrics', 'how']);
-    expect(steps.length).toBeGreaterThanOrEqual(6);
-    expect(steps.length).toBeLessThanOrEqual(8);
-    const twin = steps.find((s) => s.id === 'twin')!;
-    expect(twin.bounds).toEqual(a.twinCluster!.bounds);
-    expect(twin.spotlight).toBe(true);
-    expect(twin.body).toContain('opposite');
-    expect(steps[steps.length - 1]!.link?.href).toBe('#/how');
-    expect(steps.find((s) => s.id === 'noisy')!.flags.onRoute).toBe(false); // raw GPS first: no routes drawn
-    expect(steps.find((s) => s.id === 'metrics')!.body).toMatch(/Connected is not correct/);
-    expect(steps.find((s) => s.id === 'metrics')!.body).toMatch(/development results on 10 held-out trips/);
-  });
-  it('says so when a trip has no opposite-carriageway arcs', () => {
-    const t = decodeTrip(tinyTrip({ pred: { arcs: [0, 1, 1, 2], n_arcs: 2, arc_class: [0, 0] } }));
-    const steps = buildTourSteps(t, null, facts);
-    const twin = steps.find((s) => s.id === 'twin')!;
-    expect(twin.title).toMatch(/No opposite-carriageway/);
-    expect(twin.bounds).toBeNull();
-    expect(twin.spotlight).toBe(false);
-  });
-  it('degrades for a trip without a PathSnap route: no matched route, no twin, no snap step, no accuracy', () => {
-    const t = decodeTrip(readData('trips/00000061.json'));
-    const steps = buildTourSteps(t, null, { snapMedian: null, snapMax: null });
-    expect(steps.map((s) => s.id)).toEqual(['noisy', 'matched', 'truth', 'twin', 'metrics', 'how']);
-    expect(steps.find((s) => s.id === 'matched')!.body).toMatch(/training example/i);
-    expect(steps.find((s) => s.id === 'twin')!.body).toMatch(/no PathSnap route/);
-    expect(steps.find((s) => s.id === 'metrics')!.body).toMatch(/no accuracy figures/);
-    expect(steps.every((s) => !/\d+(\.\d+)?%/.test(s.body))).toBe(true);
-    for (const s of steps) expect(s.flags.onRoute === true || s.flags.twin === true).toBe(false);
-  });
-  it('never states a figure the trip does not have', () => {
-    const t = decodeTrip(tinyTrip({ metrics: {} }));
-    const steps = buildTourSteps(t, null, facts);
-    expect(steps.find((s) => s.id === 'metrics')!.body).not.toMatch(/NaN|undefined/);
-    expect(steps.find((s) => s.id === 'metrics')!.body).toMatch(/no accuracy figures/);
   });
 });
 

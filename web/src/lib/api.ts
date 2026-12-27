@@ -1,14 +1,16 @@
 import { decodeTrip, DataError } from './decode';
+import { decodeStory } from './storyData';
 import { decodeSummary } from './summary';
 import { decodeHealth, judge, unreachable, type HealthState, type Probe } from './health';
 import { decodeModels, type DecodedModels } from './models';
-import type { DecodedSummary, DecodedTrip, TripIndex, TripIndexEntry } from './types';
+import type { DecodedStory, DecodedSummary, DecodedTrip, TripIndex, TripIndexEntry } from './types';
 
 /** The five same-origin URLs the backend serves (and the Vite dev plugin imitates). */
 export const API = {
   health: '/api/health',
   trips: '/api/trips',
   trip: (id: string) => `/api/trips/${encodeURIComponent(id)}`,
+  story: (id: string) => `/api/trips/${encodeURIComponent(id)}/story`,
   summary: '/api/summary',
   models: '/api/models',
 } as const;
@@ -59,6 +61,8 @@ function readIndex(raw: unknown): TripIndex {
 /** Fetching with an in-memory cache of decoded trips. Switching trips aborts the request still in flight. */
 export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
   const tripCache = new Map<string, DecodedTrip>();
+  /** story files by trip id; null means the trip has none (or it did not line up), so it is not asked for again */
+  const storyCache = new Map<string, DecodedStory | null>();
   let indexCache: TripIndex | null = null;
   let summaryCache: DecodedSummary | null = null;
   let modelsCache: DecodedModels | null = null;
@@ -78,6 +82,25 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a)) {
       const trip = decodeTrip(await getJson(API.trip(id), signal, fetchImpl));
       tripCache.set(id, trip);
       return trip;
+    },
+    cachedStory: (id: string): DecodedStory | null | undefined => storyCache.get(id),
+    /**
+     * The optional story file of a trip: per-stage flags and routes and the decision inspector. Never throws except on abort: a trip without one
+     * (404), an API that predates the endpoint, or a file that does not line up with the trip all answer null, and the page uses the plain trip data.
+     */
+    async getStory(id: string, signal?: AbortSignal): Promise<DecodedStory | null> {
+      if (storyCache.has(id)) return storyCache.get(id) ?? null;
+      const trip = tripCache.get(id);
+      if (!trip) return null;
+      try {
+        const story = decodeStory(await getJson(API.story(id), signal, fetchImpl), trip);
+        storyCache.set(id, story);
+        return story;
+      } catch (e) {
+        if (isAbort(e)) throw e;
+        storyCache.set(id, null);
+        return null;
+      }
     },
     async getSummary(signal?: AbortSignal): Promise<DecodedSummary> {
       if (summaryCache) return summaryCache;

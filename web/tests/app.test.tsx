@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { createApi, API } from '../src/lib/api';
-import { REPLAY_LABEL, DATA_ATTRIBUTION_LINE } from '../src/lib/content';
+import { REPLAY_LABEL, DATA_ATTRIBUTION_LINE, HEADLINE, STORY_BUTTON } from '../src/lib/content';
+import { GUIDE_STEPS } from '../src/lib/guide';
+import { BEATS } from '../src/lib/story';
 import { readData, tinyTrip } from './helpers';
 
 // Leaflet needs a real layout engine; the map is covered by the browser check, not by jsdom. The stage is replaced by a recorder.
@@ -28,9 +30,22 @@ vi.mock('../src/map/MapStage', () => ({
     setRevealWhole() {}
     setInsets() {}
     setReducedMotion() {}
-    spotlight() {}
     zoomBy() {}
     bind() {}
+    setEffects() {}
+    setMoment() {}
+    setGhost() {}
+    setPointFlags() {}
+    setFromFix() {}
+    setFollow() {}
+    flyToPoint() {}
+    focusFix() {}
+    panToFix() {}
+    pulseSwap() {}
+    fixNear() {
+      return null;
+    }
+    map = { getZoom: () => 14 };
     destroy() {}
   },
 }));
@@ -72,16 +87,21 @@ const defaults = (): Record<string, () => Response> => ({
   [API.trip('00000007')]: () => response(readData('trips/00000007.json')),
 });
 
+const tripBtn = (id: string) => screen.findByRole('button', { name: new RegExp(`^Trip ${id}:`) });
+const mapRegion = (id: string) => screen.findByRole('region', { name: new RegExp(`^Map of trip ${id}:`) });
+
 describe('Replay view', () => {
-  it('opens on the default trip with the replay label, paused and fully revealed', async () => {
+  it('opens on the default trip with the headline, the replay label, paused and fully revealed, and no story on its own', async () => {
     render(<App api={createApi(fakeFetch(defaults()))} />);
+    expect(screen.getByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
     expect(screen.getByText(REPLAY_LABEL)).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Trip 00000007' })).toBeInTheDocument();
+    expect(await mapRegion('00000007')).toBeInTheDocument();
     await waitFor(() => expect(lastTrip()).toBe('00000007'));
-    expect(screen.getByRole('button', { name: /00000007/ })).toHaveAttribute('aria-current', 'true');
+    expect(await tripBtn('00000007')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByRole('button', { name: 'Replay from the start' })).toBeEnabled(); // nothing autoplays without the flag
     expect(screen.getByRole('slider', { name: /Replay position/ })).toHaveValue('677');
-    expect(screen.getByText(/connected is not correct/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: STORY_BUTTON })).toBeEnabled();
+    expect(screen.queryByRole('region', { name: 'The story' })).toBeNull();
   });
 
   it('shows a clear error and retries when the API is unreachable', async () => {
@@ -99,7 +119,7 @@ describe('Replay view', () => {
     expect(alert).toHaveTextContent('/api/trips');
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'Trip 00000007' })).toBeInTheDocument();
+    expect(await mapRegion('00000007')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -117,41 +137,42 @@ describe('Replay view', () => {
     }) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
     const user = userEvent.setup();
     render(<App api={createApi(f)} />);
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
+    await mapRegion('00000007');
     expect(calls(f)).not.toContain(API.trip('00000052')); // lazy: the background warm-up has not started yet
 
-    await user.click(screen.getByRole('button', { name: /00000076/ })); // stays pending
+    await user.click(await tripBtn('00000076')); // stays pending
     await waitFor(() => expect(calls(f)).toContain(API.trip('00000076')));
-    expect(screen.getByRole('heading', { name: 'Trip 00000007' })).toBeInTheDocument(); // the previous trip stays on screen
-    await user.click(screen.getByRole('button', { name: /00000052/ })); // switching aborts the pending request
+    expect(screen.getByRole('region', { name: /^Map of trip 00000007:/ })).toBeInTheDocument(); // the previous trip stays on screen
+    await user.click(await tripBtn('00000052')); // switching aborts the pending request
     expect(signals[API.trip('00000076')]?.aborted).toBe(true);
-    expect(await screen.findByRole('heading', { name: 'Trip 00000052' })).toBeInTheDocument();
+    expect(await mapRegion('00000052')).toBeInTheDocument();
     await act(async () => release(response(readData('trips/00000076.json')))); // a late answer must not win
-    expect(screen.getByRole('heading', { name: 'Trip 00000052' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /^Map of trip 00000052:/ })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/replay/00000052');
 
     const before = calls(f).filter((c) => c === API.trip('00000007')).length;
-    await user.click(screen.getByRole('button', { name: /00000007/ })); // cached: no new request
-    expect(await screen.findByRole('heading', { name: 'Trip 00000007' })).toBeInTheDocument();
+    await user.click(await tripBtn('00000007')); // cached: no new request
+    expect(await mapRegion('00000007')).toBeInTheDocument();
     expect(calls(f).filter((c) => c === API.trip('00000007')).length).toBe(before);
   });
 
-  it('shows the training trip without any accuracy figure', async () => {
+  it('shows the training trip without any accuracy figure and without a route to compare', async () => {
     window.location.hash = '#/replay/00000061';
     const f = fakeFetch({ [API.trips]: () => response(index), [API.trip('00000061')]: () => response(readData('trips/00000061.json')) });
     render(<App api={createApi(f)} />);
-    expect(await screen.findByRole('heading', { name: 'Trip 00000061' })).toBeInTheDocument();
-    expect(screen.getByText(/no accuracy figure/i)).toBeInTheDocument();
-    expect(screen.queryByText('Strict accuracy')).toBeNull();
-    expect(screen.getByRole('checkbox', { name: /Snap lines/ })).toBeDisabled(); // no route to snap to
-    expect(screen.getByRole('button', { name: 'Before and after' })).toBeDisabled();
+    expect(await mapRegion('00000061')).toBeInTheDocument();
+    expect(await tripBtn('00000061')).toHaveTextContent('training');
+    expect(screen.getByRole('region', { name: 'Scoreboard' })).toHaveTextContent('training trip');
+    expect(screen.getByRole('button', { name: 'Before / after' })).toBeDisabled();
+    const rail = screen.getByRole('region', { name: 'Pipeline stages' });
+    expect(within(rail).getByRole('button', { name: /Nearest road/ })).toBeInTheDocument();
   });
 
   it('still opens the earlier #trip=<id> deep links and rewrites them', async () => {
     window.location.hash = '#trip=00000052';
     const f = fakeFetch({ [API.trips]: () => response(index), [API.trip('00000052')]: () => response(readData('trips/00000052.json')) });
     render(<App api={createApi(f)} />);
-    expect(await screen.findByRole('heading', { name: 'Trip 00000052' })).toBeInTheDocument();
+    expect(await mapRegion('00000052')).toBeInTheDocument();
     await waitFor(() => expect(window.location.hash).toBe('#/replay/00000052'));
   });
 
@@ -163,55 +184,85 @@ describe('Replay view', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
   });
 
-  it('opens and walks the tour, and leaves it with Escape', async () => {
+  it('lists every trip as a card with its length, points and accuracy', async () => {
+    render(<App api={createApi(fakeFetch(defaults()))} />);
+    await mapRegion('00000007');
+    const strip = screen.getByRole('region', { name: 'Trips' });
+    expect(within(strip).getAllByRole('button')).toHaveLength((index.trips as unknown[]).length);
+    expect(within(strip).getByRole('button', { name: /^Trip 00000052: .* points, .* accuracy$/ })).toBeInTheDocument();
+  });
+
+  it('opens and walks the guide, resumes where it was left, and does not offer it again once skipped', async () => {
     const user = userEvent.setup();
     render(<App api={createApi(fakeFetch(defaults()))} />);
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
-    await user.click(screen.getByRole('button', { name: 'Guided tour' }));
+    await mapRegion('00000007');
+    await user.click(screen.getByRole('button', { name: /^Guide/ }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Step 1 of 7')).toBeInTheDocument();
-    expect(within(dialog).getByRole('heading', { name: 'Raw GPS is noisy' })).toBeInTheDocument();
+    expect(within(dialog).getByText(`1 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: GUIDE_STEPS[0]!.title })).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Next' }));
-    expect(within(dialog).getByText('Step 2 of 7')).toBeInTheDocument();
+    expect(within(dialog).getByText(`2 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
     await user.keyboard('{ArrowRight}{ArrowRight}');
-    expect(within(dialog).getByRole('heading', { name: 'Right street, wrong side' })).toBeInTheDocument();
+    expect(within(dialog).getByText(`4 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
     await user.keyboard('{ArrowLeft}');
-    expect(within(dialog).getByText('Step 3 of 7')).toBeInTheDocument();
+    expect(within(dialog).getByText(`3 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
     await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Guide/ })); // Escape remembered the step
+    expect(within(await screen.findByRole('dialog')).getByText(`3 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem('pathsnap.guide.v1') ?? '{}')).toMatchObject({ done: true });
+  });
+
+  it('ends the guide on its last step with a Done button', async () => {
+    const user = userEvent.setup();
+    render(<App api={createApi(fakeFetch(defaults()))} />);
+    await mapRegion('00000007');
+    await user.click(screen.getByRole('button', { name: /^Guide/ }));
+    for (let i = 0; i < GUIDE_STEPS.length - 1; i++) await user.keyboard('{ArrowRight}');
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(`${GUIDE_STEPS.length} of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('keeps the tour to the last step, with a link to the explainer', async () => {
+  it('runs the story from the button, steps it with Next, and leaves it with Escape', async () => {
     const user = userEvent.setup();
+    const mm = (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false }) as unknown as MediaQueryList;
+    vi.stubGlobal('matchMedia', mm); // reduced motion: the story waits for Next instead of running on the clock
+    window.matchMedia = mm;
     render(<App api={createApi(fakeFetch(defaults()))} />);
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
-    await user.click(screen.getByRole('button', { name: 'Guided tour' }));
-    for (let i = 0; i < 6; i++) await user.keyboard('{ArrowRight}');
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Step 7 of 7')).toBeInTheDocument();
-    expect(within(dialog).getByRole('link', { name: 'Open How it works' })).toHaveAttribute('href', '#/how');
-    expect(within(dialog).queryByRole('button', { name: 'Next' })).toBeNull();
-  });
-
-  it('turns snap lines off from the keyboard and lists the shortcuts in a popover', async () => {
-    const user = userEvent.setup();
-    render(<App api={createApi(fakeFetch(defaults()))} />);
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
-    const snap = screen.getByRole('checkbox', { name: /Snap lines/ });
-    expect(snap).toBeChecked();
-    await user.keyboard('s');
-    expect(snap).not.toBeChecked();
-    await user.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
-    const help = screen.getByRole('region', { name: 'Keyboard shortcuts' });
-    expect(within(help).getByText('Space')).toBeInTheDocument();
+    await mapRegion('00000007');
+    await user.click(screen.getByRole('button', { name: STORY_BUTTON }));
+    const story = await screen.findByRole('region', { name: 'The story' });
+    expect(within(story).getByText(BEATS[0]!.caption)).toBeInTheDocument();
+    await user.click(within(story).getByRole('button', { name: 'Next' }));
+    expect(within(story).getByText(BEATS[1]!.caption)).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}');
+    expect(within(story).getByText(BEATS[2]!.caption)).toBeInTheDocument();
+    await user.keyboard('{ArrowLeft}');
+    expect(within(story).getByText(BEATS[1]!.caption)).toBeInTheDocument();
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('region', { name: 'Keyboard shortcuts' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'The story' })).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem('pathsnap.visit.v1') ?? 'null')).not.toBeNull();
   });
 
-  it('drives the replay from the keyboard: space plays, arrows step by one fix, and nothing plays by itself', async () => {
+  it('turns snap lines off from the keyboard', async () => {
     const user = userEvent.setup();
     render(<App api={createApi(fakeFetch(defaults()))} />);
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
+    await mapRegion('00000007');
+    const layers = screen.getByRole('region', { name: 'Layers' });
+    const snap = within(layers).getByRole('button', { name: /Snap lines/ });
+    expect(snap).toHaveAttribute('aria-pressed', 'true');
+    await user.keyboard('s');
+    expect(snap).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('drives the replay from the keyboard: arrows step by one fix, Shift by ten, and nothing plays by itself', async () => {
+    const user = userEvent.setup();
+    render(<App api={createApi(fakeFetch(defaults()))} />);
+    await mapRegion('00000007');
     const slider = screen.getByRole('slider', { name: /Replay position/ });
     expect(slider).toHaveValue('677');
     await user.keyboard('{Home}');
@@ -220,16 +271,13 @@ describe('Replay view', () => {
     expect(slider).toHaveValue('3');
     await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
     expect(slider).toHaveValue('13');
-    expect(screen.getByRole('status')).toHaveTextContent(/Fix 13 of 677/);
+    expect(screen.getByRole('region', { name: 'Scoreboard' })).toHaveTextContent('Fixes25/1,354'); // the shown point 13 is the 25th reading: the page draws every other one of 1,354
   });
 
-  it('shows the data credit exactly as in content.ts, one click from the map, and in the footer', async () => {
-    const user = userEvent.setup();
+  it('shows the data credit in the footer, once', async () => {
     render(<App api={createApi(fakeFetch(defaults()))} />);
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
-    expect(screen.getAllByText(DATA_ATTRIBUTION_LINE, { exact: false })).toHaveLength(1); // the footer
-    await user.click(screen.getByRole('button', { name: 'Data credit' }));
-    expect(screen.getAllByText(DATA_ATTRIBUTION_LINE, { exact: false })).toHaveLength(2);
+    await mapRegion('00000007');
+    expect(screen.getAllByText(DATA_ATTRIBUTION_LINE, { exact: false })).toHaveLength(1);
   });
 });
 
@@ -238,9 +286,8 @@ describe('Navigation and theme', () => {
     const user = userEvent.setup();
     const f = fakeFetch({ ...defaults(), [API.summary]: () => response(readData('summary.json')), [API.models]: () => response(readData('models.json')) });
     render(<App api={createApi(f)} />);
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
-    expect(calls(f)).not.toContain(API.summary);
-    expect(calls(f)).not.toContain(API.models);
+    await mapRegion('00000007');
+    expect(calls(f)).not.toContain(API.models); // the model comparison loads with its section; the replay only reads the small summary for the story
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Replay' })).toHaveAttribute('aria-current', 'page');
     await user.click(within(nav).getByRole('link', { name: 'Compare' }));
@@ -262,7 +309,7 @@ describe('Navigation and theme', () => {
     render(<App api={createApi(f)} />);
     const rows = await screen.findAllByRole('button', { name: /^Trip 00000052:/ });
     await user.click(rows[0]!);
-    expect(await screen.findByRole('heading', { name: 'Trip 00000052' })).toBeInTheDocument();
+    expect(await mapRegion('00000052')).toBeInTheDocument();
     expect(window.location.hash).toBe('#/replay/00000052');
   });
 
@@ -277,7 +324,7 @@ describe('Navigation and theme', () => {
   it('switches to the night chart, saves the choice and survives a blocked store', async () => {
     const user = userEvent.setup();
     render(<App api={createApi(fakeFetch(defaults()))} />);
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
+    await mapRegion('00000007');
     const btn = screen.getByRole('button', { name: 'Night chart theme' });
     expect(btn).toHaveAttribute('aria-pressed', 'false');
     await user.click(btn);
@@ -295,6 +342,6 @@ describe('Navigation and theme', () => {
     window.localStorage.setItem('pathsnap-theme', 'dark');
     render(<App api={createApi(fakeFetch(defaults()))} />);
     expect(document.documentElement.dataset.theme).toBe('dark');
-    await screen.findByRole('heading', { name: 'Trip 00000007' });
+    await mapRegion('00000007');
   });
 });
