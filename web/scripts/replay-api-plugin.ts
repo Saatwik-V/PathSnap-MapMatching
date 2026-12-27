@@ -18,7 +18,7 @@ async function readData(name: string): Promise<string> {
   return readFile(path.join(DATA_DIR, name), 'utf8');
 }
 
-/** Maps the four public API URLs onto the files in web/api/data. Development and `vite preview` only. */
+/** Maps the public API URLs onto the files in web/api/data. Development and `vite preview` only. */
 export function createReplayApiMiddleware(): Connect.NextHandleFunction {
   return async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -31,6 +31,7 @@ export function createReplayApiMiddleware(): Connect.NextHandleFunction {
         return send(res, 200, { ...index, mode: 'replay' });
       }
       if (p === '/api/summary') return send(res, 200, await readData('summary.json'));
+      if (p === '/api/models') return send(res, 200, await readData('models.json'));
       const m = /^\/api\/trips\/([^/]+)$/.exec(p);
       if (m && m[1] && ID_PATTERN.test(m[1])) {
         try {

@@ -8,7 +8,7 @@ trips and 1 training trip. It does **not** run the model on anything. This note 
 | Part | What | Where in the repo |
 |---|---|---|
 | Frontend | static single-page app (Leaflet map with OpenStreetMap raster tiles, no third-party scripts) | `web/src/`, `web/index.html` |
-| API | FastAPI app, four read-only `GET` endpoints | `web/api/index.py` |
+| API | FastAPI app, five read-only `GET` endpoints | `web/api/index.py` |
 | Data | the replay files (about 1.6 MB), format in [`web/SCHEMA.md`](../web/SCHEMA.md), built by `scripts/build_replay_data.py` | `web/api/data/` |
 | Config | rewrites, bundling, security headers | `web/vercel.json` |
 | Fallback | the same API as a Render web service | `render.yaml` |
@@ -21,6 +21,7 @@ Endpoints (the contract the frontend relies on):
 | `GET /api/trips` | `index.json` (id, partition, size, headline metrics per trip) plus `"mode":"replay"` |
 | `GET /api/trips/{id}` | one trip file exactly as stored; `id` must match `^[0-9]{8}$` |
 | `GET /api/summary` | `summary.json` (aggregates, per-trip table, the build's verification log) |
+| `GET /api/models` | `models.json` (five-model comparison, tuning pair, HMM sigma and beta grid; copied from saved CSVs) |
 | `POST /api/predict` | **501**, on purpose (see below). Not in the OpenAPI schema |
 
 Errors use the same shape as the original local API (`api/main.py`): `{"detail": "..."}`; a malformed id is 422 and the reply never repeats the input back; an

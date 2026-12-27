@@ -74,7 +74,7 @@ def test_list_matches_files_on_disk():
 
 
 def test_cache_headers_on_data_endpoints():
-    for url in ("/api/trips", "/api/summary", f"/api/trips/{TRIPS[0]['id']}"):
+    for url in ("/api/trips", "/api/summary", "/api/models", f"/api/trips/{TRIPS[0]['id']}"):
         r = client.get(url)
         assert r.headers["cache-control"] == CACHE, url
         assert r.headers["x-content-type-options"] == "nosniff"
@@ -177,10 +177,38 @@ def test_summary_is_summary_json():
     assert all(v["ok"] for v in body["verification"])
 
 
+# ---- models ---------------------------------------------------------------------------------------------------------
+
+
+def test_models_is_models_json():
+    r = client.get("/api/models")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/json"
+    assert r.content == (DATA / "models.json").read_bytes()
+    body = r.json()
+    assert [m["name"] for m in body["models"]][3] == "Histogram Gradient Boosting"
+    assert len(body["models"]) == 5
+    assert body["derived"]["histgb_gap_to_best_cv_macro_f1"] == pytest.approx(0.0044)
+    assert client.head("/api/models").status_code == 200
+
+
+def test_models_post_is_405():
+    assert client.post("/api/models").status_code == 405
+
+
+def test_store_rejects_missing_or_malformed_models(data_copy):
+    (data_copy / "models.json").write_text(json.dumps({"schema_version": 1, "models": []}), encoding="utf-8")
+    with pytest.raises(web_index.DataError, match="models"):
+        web_index.ReplayStore(data_copy)
+    (data_copy / "models.json").unlink()
+    with pytest.raises(web_index.DataError, match="models.json"):
+        web_index.ReplayStore(data_copy)
+
+
 # ---- ETag / 304 ----------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("url", ["/api/trips", "/api/summary", "/api/trips/00000052"])
+@pytest.mark.parametrize("url", ["/api/trips", "/api/summary", "/api/models", "/api/trips/00000052"])
 def test_etag_and_conditional_get(url):
     first = client.get(url)
     etag = first.headers["etag"]
@@ -198,8 +226,8 @@ def test_etag_and_conditional_get(url):
 
 
 def test_etags_differ_between_documents():
-    etags = {client.get(u).headers["etag"] for u in ("/api/trips", "/api/summary", "/api/trips/00000052", "/api/trips/00000007")}
-    assert len(etags) == 4
+    etags = {client.get(u).headers["etag"] for u in ("/api/trips", "/api/summary", "/api/models", "/api/trips/00000052", "/api/trips/00000007")}
+    assert len(etags) == 5
 
 
 # ---- predict is not offered ----------------------------------------------------------------------------------------
@@ -215,7 +243,7 @@ def test_predict_is_501_replay_only(method, url):
 
 def test_predict_is_not_in_openapi_schema():
     schema = client.get("/api/openapi.json").json()
-    assert sorted(schema["paths"]) == ["/api/health", "/api/summary", "/api/trips", "/api/trips/{trip_id}"]
+    assert sorted(schema["paths"]) == ["/api/health", "/api/models", "/api/summary", "/api/trips", "/api/trips/{trip_id}"]
 
 
 def test_no_write_endpoints():

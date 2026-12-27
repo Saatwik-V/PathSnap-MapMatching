@@ -10,6 +10,7 @@ Endpoints (the contract the frontend depends on):
     GET  /api/trips          index.json (trips list) plus "mode": "replay"
     GET  /api/trips/{id}     one trip file, byte for byte; id must match ^[0-9]{8}$
     GET  /api/summary        summary.json
+    GET  /api/models         models.json (five-model comparison, tuning, HMM settings grid)
     POST /api/predict        501: live inference is not offered (hidden from the OpenAPI schema)
 
 Error shape matches the original local API (``api/main.py``): ``{"detail": "..."}``; a malformed request is
@@ -89,6 +90,9 @@ class ReplayStore:
         self.index_entries = self._check_index(index)
         self.summary = Doc(self._read_bytes(self.data_dir / "summary.json"))
         self._check_summary(summary)
+        models = self._read_json(self.data_dir / "models.json")
+        self._check_models(models)
+        self.models = Doc(self._read_bytes(self.data_dir / "models.json"))
 
         self.trips: dict[str, Doc] = {}
         for entry in self.index_entries:
@@ -107,6 +111,7 @@ class ReplayStore:
         for name in sorted(self.trips):
             digest.update(name.encode() + self.trips[name].etag.encode())
         digest.update(self.summary.etag.encode())
+        digest.update(self.models.etag.encode())
         digest.update(self._read_bytes(self.data_dir / "index.json"))
         self.data_version = digest.hexdigest()[:12]
 
@@ -149,6 +154,12 @@ class ReplayStore:
     def _check_summary(self, summary: Any) -> None:
         if not isinstance(summary, dict) or summary.get("schema_version") != SCHEMA_VERSION:
             raise DataError(f"summary.json: expected an object with schema_version {SCHEMA_VERSION}")
+
+    def _check_models(self, models: Any) -> None:
+        if not isinstance(models, dict) or models.get("schema_version") != SCHEMA_VERSION:
+            raise DataError(f"models.json: expected an object with schema_version {SCHEMA_VERSION}")
+        if not isinstance(models.get("models"), list) or not models["models"]:
+            raise DataError("models.json: 'models' must be a non-empty list")
 
     def _check_trip(self, entry: dict, raw: bytes) -> None:
         tid = entry["id"]
@@ -289,6 +300,13 @@ def summary(request: Request) -> Response:
     return _json_response(request, store.summary)
 
 
+@app.head("/api/models", include_in_schema=False)
+@app.get("/api/models")
+def models(request: Request) -> Response:
+    """models.json: the five-model comparison, the tuning pair and the HMM sigma and beta grid, copied from saved results."""
+    return _json_response(request, store.models)
+
+
 @app.api_route("/api/predict", methods=["GET", "POST"], include_in_schema=False)
 @app.api_route("/api/predict/{rest:path}", methods=["GET", "POST"], include_in_schema=False)
 def predict_not_offered() -> JSONResponse:
@@ -299,4 +317,4 @@ def predict_not_offered() -> JSONResponse:
 @app.get("/", include_in_schema=False)
 def root() -> dict:
     """Only reachable when this app is run on its own (Render, local); on Vercel '/' is the static site."""
-    return {"service": "PathSnap replay API", "mode": MODE, "endpoints": ["/api/health", "/api/trips", "/api/trips/{id}", "/api/summary"]}
+    return {"service": "PathSnap replay API", "mode": MODE, "endpoints": ["/api/health", "/api/trips", "/api/trips/{id}", "/api/summary", "/api/models"]}

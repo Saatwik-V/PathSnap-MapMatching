@@ -5,7 +5,7 @@ may not be redistributed. So the live demo **replays** results the real pipeline
 was extracted, how it was checked, and what the replay cannot show. The exact file format is in [`web/SCHEMA.md`](../web/SCHEMA.md).
 
 Build: `python scripts/build_replay_data.py` (standard library only, deterministic, `--check` reports staleness).
-Output: `web/api/data/` (about 1.6 MB: 11 trip files of 39 to 220 KB, `index.json`, `summary.json`, `MANIFEST.json`, `ATTRIBUTION.md`).
+Output: `web/api/data/` (about 1.6 MB: 11 trip files of 39 to 220 KB, `index.json`, `summary.json`, `models.json`, `MANIFEST.json`, `ATTRIBUTION.md`).
 Tests: `tests/test_replay_data.py` (59 tests, no network).
 
 ## What was extracted
@@ -18,6 +18,7 @@ Tests: `tests/test_replay_data.py` (59 tests, no network).
 | `results/direction_error_analysis.csv` | direction-agnostic accuracy, wrong points, reverse-twin share, candidate ceiling, longest wrong run (student-test and evaluator) |
 | `results/evaluator_predemo_run.json` | evaluator latency and legacy continuity (metrics only) |
 | `results/test_features.csv` | observation times and, per point, whether a true-route arc is among the 10 candidates |
+| `results/five_model_comparison.csv`, `results/tuned_vs_untuned.csv`, `results/hmm_param_sweep.csv` | `models.json`: the five-model comparison (cross-validation versus student-test columns kept apart), the tuning pair and the 4 x 5 HMM sigma and beta grid. Checked against the documented claims (MLP best by CV F1, HistGB within 0.0044, MLP about 19x slower, grid cell (25, 50) equals the headline row) |
 
 How the Folium maps are read (from `visualisations/folium_map.py`, which wrote them): grey `#999999` is the road network, green `#2ca02c` the
 reference route, red dashed `#d62728` the PathSnap route, blue circles the GPS points. `generate_production_artifacts.py` passes

@@ -14,6 +14,9 @@ Inputs
   results/direction_error_analysis.csv       per-trip direction diagnostics (student-test and evaluator)
   results/evaluator_predemo_run.json         evaluator dry run through the API (latency, legacy continuity)
   results/test_features.csv                  candidate features of the 10 student-test trips (obs index, time, label)
+  results/five_model_comparison.csv          five model families: CV and student-test scores (-> models.json)
+  results/tuned_vs_untuned.csv               HistGradientBoosting before and after Optuna (-> models.json)
+  results/hmm_param_sweep.csv                4 x 5 grid of HMM sigma and beta (-> models.json)
 
 How the Folium export is read (see visualisations/folium_map.py, which wrote it)
   grey  #999999  ONE multi-segment polyline: road-network arcs, [[lat,lon],[lat,lon]] per arc. Capped at 4000 arcs,
@@ -470,6 +473,155 @@ def build_summary(hv_rows: list[dict], da_rows: list[dict], ev_json: list[dict],
 
 
 # --------------------------------------------------------------------------------------
+# Models (five-model comparison, tuning, HMM settings grid)
+# --------------------------------------------------------------------------------------
+EXPECTED_FAMILIES = {
+    "Logistic Regression": "Linear & Probabilistic",
+    "Distance-Weighted k-NN": "Instance-based",
+    "Random Forest": "Ensemble (Bagging)",
+    "Histogram Gradient Boosting": "Boosting",
+    "Multi-Layer Perceptron (MLP)": "Neural Network",
+}
+
+
+def pct_str(text: str) -> float:
+    """'84.88%' -> 0.8488 (a fraction, per the SCHEMA.md naming rule)."""
+    if not text.endswith("%"):
+        raise Discrepancy(f"expected a percentage string, got {text!r}")
+    return round(float(text[:-1]) / 100, 6)
+
+
+def build_models(summary: dict, checks: list) -> dict:
+    """The five-model comparison, the tuning pair and the HMM sigma/beta grid, from saved result files.
+
+    Which numbers are which (model_training/train_5_models.py wrote the CSV):
+      cv_*                   trip-grouped cross-validation on the 80 training trips (this is where the models were compared)
+      student_test_*         each fitted model scored on the 10 student-test trips (held out from training; HMM settings were chosen there)
+      route_continuity_pct   mean continuity of the HMM + Viterbi + repair route when that model supplies the probabilities
+    """
+    rows = read_csv("five_model_comparison.csv")
+    if [r["Model"] for r in rows] != list(EXPECTED_FAMILIES):
+        raise Discrepancy(f"five_model_comparison.csv lists {[r['Model'] for r in rows]}, expected {list(EXPECTED_FAMILIES)}")
+    models = []
+    for r in rows:
+        if r["Algorithm Family"] != EXPECTED_FAMILIES[r["Model"]]:
+            raise Discrepancy(f"{r['Model']}: unexpected family {r['Algorithm Family']!r}")
+        models.append(
+            {
+                "name": r["Model"],
+                "family": r["Algorithm Family"],
+                "config": r["Key Configuration"],
+                "cv_macro_f1": float(r["CV Macro F1"]),
+                "cv_top1_accuracy": pct_str(r["Top-1 Accuracy"]),
+                "cv_log_loss": float(r["Log Loss"]),
+                "train_time_s": float(r["Train Time (s)"]),
+                "inference_latency_ms": float(r["Inference Latency (ms)"]),
+                "student_test_top1_accuracy": pct_str(r["Student-Test Top-1 Accuracy"]),
+                "student_test_macro_f1": float(r["Student-Test Macro F1"]),
+                "student_test_log_loss": float(r["Student-Test Log Loss"]),
+                "route_continuity_pct": float(r["Route Continuity"].rstrip("%")),
+            }
+        )
+    by = {m["name"]: m for m in models}
+    best_cv = max(models, key=lambda m: m["cv_macro_f1"])
+    hgb = by["Histogram Gradient Boosting"]
+    mlp = by["Multi-Layer Perceptron (MLP)"]
+    gap = round(best_cv["cv_macro_f1"] - hgb["cv_macro_f1"], 4)
+    ratio = mlp["train_time_s"] / hgb["train_time_s"]
+    f1s = [m["student_test_macro_f1"] for m in models]
+    tops = [m["student_test_top1_accuracy"] for m in models]
+    for name, ok in (
+        ("five models: the MLP has the best CV macro F1 (docs: 'MLP champion')", best_cv["name"] == "Multi-Layer Perceptron (MLP)"),
+        (f"five models: HistGradientBoosting within 0.04 macro F1 of the best (gap {gap})", gap <= 0.04),
+        (f"five models: MLP trains about 19x slower than HistGB (ratio {ratio:.2f})", abs(ratio - 19.0) <= 0.5),
+        ("five models: student-test Top-1 spans 80.68% to 84.88%", round(min(tops), 4) == 0.8068 and round(max(tops), 4) == 0.8488),
+        ("five models: student-test macro F1 spread is 0.0367", round(max(f1s) - min(f1s), 4) == 0.0367),
+        ("five models: every route continuity is 99.0 to 99.3 (repair joins gaps by construction)", all(99.0 <= m["route_continuity_pct"] < 99.3 for m in models)),
+    ):
+        checks.append({"check": name, "ok": ok})
+        if not ok:
+            raise Discrepancy(name)
+
+    tv = {r["Variant"]: r for r in read_csv("tuned_vs_untuned.csv")}
+    untuned = next((v for k, v in tv.items() if "UNTUNED" in k), None)
+    tuned = next((v for k, v in tv.items() if "TUNED" in k and "UNTUNED" not in k), None)
+    if untuned is None or tuned is None:
+        raise Discrepancy("tuned_vs_untuned.csv: expected an UNTUNED and a TUNED row")
+
+    def tv_row(r: dict) -> dict:
+        return {
+            "cv_macro_f1": float(r["CV Macro F1"]),
+            "student_test_top1_accuracy": pct_str(r["Student-Test Top-1 Accuracy"]),
+            "student_test_macro_f1": float(r["Student-Test Macro F1"]),
+            "student_test_log_loss": float(r["Student-Test Log Loss"]),
+        }
+
+    untuned_row, tuned_row = tv_row(untuned), tv_row(tuned)
+    tuning = {"model": "Histogram Gradient Boosting", "optuna_trials": 30, "untuned": untuned_row, "tuned": tuned_row}
+    ok = untuned_row["student_test_top1_accuracy"] == hgb["student_test_top1_accuracy"] and untuned_row["cv_macro_f1"] == hgb["cv_macro_f1"]
+    checks.append({"check": "tuned_vs_untuned.csv untuned row equals the HistGB row of five_model_comparison.csv", "ok": ok})
+    if not ok:
+        raise Discrepancy("untuned HistGB row differs between tuned_vs_untuned.csv and five_model_comparison.csv")
+
+    sweep = read_csv("hmm_param_sweep.csv")
+    cells = [
+        {
+            "sigma_m": float(r["sigma"]),
+            "beta_m": float(r["beta"]),
+            "accuracy": round(float(r["mean_pointwise_acc"]), 6),
+            "continuity_pct_before_repair": round(float(r["mean_pre_repair_continuity"]), 4),
+            "continuity_pct_after_repair": round(float(r["mean_repaired_continuity"]), 4),
+            "gaps_repaired": int(r["gaps_repaired"]),
+            "gaps_unrepairable": int(r["gaps_unrepairable"]),
+        }
+        for r in sweep
+    ]
+    sigmas = sorted({c["sigma_m"] for c in cells})
+    betas = sorted({c["beta_m"] for c in cells})
+    if len(cells) != 20 or len(sigmas) * len(betas) != 20:
+        raise Discrepancy("hmm_param_sweep.csv is not a 4 x 5 grid")
+    chosen = next(c for c in cells if c["sigma_m"] == 25.0 and c["beta_m"] == 50.0)
+    st = summary["student_test"]
+    want = (st["mean_of_trips_pct"]["hmm_accuracy"], st["mean_of_trips_pct"]["hmm_continuity_after_repair"], st["repair"]["gaps_repaired"], st["repair"]["gaps_unrepairable"])
+    got = (round(chosen["accuracy"] * 100, 4), chosen["continuity_pct_after_repair"], chosen["gaps_repaired"], chosen["gaps_unrepairable"])
+    ok = got == want
+    checks.append({"check": f"HMM sweep cell sigma=25, beta=50 equals the headline row (accuracy, continuity, gaps): {got} vs {want}", "ok": ok})
+    if not ok:
+        raise Discrepancy(f"HMM sweep cell (25, 50) {got} differs from summary {want}")
+    accs = [c["accuracy"] for c in cells]
+    ok = round(min(accs), 3) == 0.869 and round(max(accs), 3) == 0.889
+    checks.append({"check": "HMM sweep accuracy range is 86.9% to 88.9% (docs/06)", "ok": ok})
+    if not ok:
+        raise Discrepancy("HMM sweep accuracy range differs from docs/06")
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "note": "Every figure is copied from a saved result file. Nothing was re-run for the page.",
+        "scopes": {
+            "cv": "Trip-grouped cross-validation on the 80 training trips. This is where the five families were compared.",
+            "student_test": "The same fitted models scored on the 10 student-test trips: held out from training, but the HMM settings were chosen on these trips, so a development result.",
+            "route_continuity": "Mean continuity of the HMM, Viterbi and repair route on the 10 student-test trips when that model supplies the probabilities. Repair joins gaps by construction, so this column hardly separates the models.",
+        },
+        "models": models,
+        "derived": {
+            "best_cv_macro_f1_model": best_cv["name"],
+            "histgb_gap_to_best_cv_macro_f1": gap,
+            "mlp_to_histgb_train_time_ratio": round(ratio, 2),
+            "student_test_top1_accuracy_range": [min(tops), max(tops)],
+            "student_test_macro_f1_spread": round(max(f1s) - min(f1s), 4),
+        },
+        "tuning": tuning,
+        "hmm_settings": {
+            "sigma_m": sigmas,
+            "beta_m": betas,
+            "chosen": {"sigma_m": 25.0, "beta_m": 50.0},
+            "cells": cells,
+            "note": "Mean over the 10 student-test trips. Chosen on the same trips, so the choice is a development result; the grid is flat near the top.",
+        },
+    }
+
+
+# --------------------------------------------------------------------------------------
 # Driver
 # --------------------------------------------------------------------------------------
 def dumps(obj) -> str:
@@ -537,7 +689,9 @@ def build_all() -> dict[str, str]:
     index_items.sort(key=lambda i: (i["partition"] != "student_test", i["id"]))
 
     summary = build_summary(hv_rows, da_rows, ev_json, trips, checks)
+    models = build_models(summary, checks)  # before summary is serialised, so its checks land in summary["verification"]
     files["summary.json"] = dumps(summary)
+    files["models.json"] = dumps(models)
     files["index.json"] = dumps(
         {
             "schema_version": SCHEMA_VERSION,
@@ -563,6 +717,9 @@ def input_paths() -> list[str]:
         "results/direction_error_analysis.csv",
         "results/evaluator_predemo_run.json",
         "results/test_features.csv",
+        "results/five_model_comparison.csv",
+        "results/tuned_vs_untuned.csv",
+        "results/hmm_param_sweep.csv",
     ]
     paths += sorted(p.relative_to(ROOT).as_posix() for p in MAPS.glob("*.html"))
     return paths
