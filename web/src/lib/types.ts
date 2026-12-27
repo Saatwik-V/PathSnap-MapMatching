@@ -61,6 +61,8 @@ export interface DecodedGps {
   /** Seconds from the first shown point. Built from `t`, else from `idx`, else the point order. */
   time: Float64Array;
   timeSource: 't' | 'idx' | 'order';
+  /** speed_mps of each shown point (from consecutive-point displacement, as the original map computed it), or null when absent or unusable. */
+  speed: Float64Array | null;
   /** Duration covered by the shown points, in seconds on the same scale as `time`. */
   span: number;
   step: number | null;
@@ -95,6 +97,9 @@ export interface SummaryPipeline {
 
 export interface SummaryTripRow {
   id: string;
+  /** Continuity percentages (0..100) for the three stages. */
+  classifierContinuityPct: number | null;
+  hmmContinuityBeforePct: number | null;
   partition: string;
   hasGeometry: boolean;
   nPoints: number | null;

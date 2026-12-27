@@ -20,6 +20,8 @@ export function decodeSummary(raw: unknown): DecodedSummary | null {
       if (!isRecord(r) || typeof r.id !== 'string' || r.partition !== 'student_test') continue;
       rows.push({
         id: r.id,
+        classifierContinuityPct: num(r.classifier_only_continuity_pct),
+        hmmContinuityBeforePct: num(r.hmm_continuity_pct_before_repair),
         partition: r.partition,
         hasGeometry: r.has_geometry === true,
         nPoints: num(r.n_points),

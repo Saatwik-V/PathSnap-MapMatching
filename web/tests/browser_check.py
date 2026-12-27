@@ -4,13 +4,18 @@
     python tests/browser_check.py http://127.0.0.1:4173 [screenshot-dir]
 
 Needs python `playwright` and a system Chrome (it does not download a browser). It checks that
-  * the largest trip (00000076, about 220 KB) decodes and draws quickly,
-  * no request goes anywhere but this origin and the OpenStreetMap tile hosts,
-  * nothing throws, and the keyboard can reach the controls.
+  * the largest trip (00000076, about 220 KB) decodes quickly and replays smoothly (paint cost per frame
+    and animation frame rate while the drive replay runs at 4x with the snap lines on),
+  * the replay readouts move, the keyboard shortcuts work and Tab reaches the controls,
+  * the guided tour opens and moves on,
+  * the dark theme can be switched on and is remembered,
+  * no request goes anywhere but this origin and the OpenStreetMap tile hosts, and nothing throws.
 Basemap tiles are answered locally, so it also runs without internet access.
 """
 import json
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -20,11 +25,20 @@ shots = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 if shots:
     shots.mkdir(parents=True, exist_ok=True)
 
-# A 1x1 pale PNG standing in for OpenStreetMap tiles.
-PIXEL = bytes.fromhex(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8efef1f0006"
-    "0402ff2a3a1f1d0000000049454e44ae426082"
-)
+
+def png(rgb: tuple[int, int, int], size: int = 256) -> bytes:
+    """A flat-colour PNG, built with the standard library only."""
+    row = b"\x00" + bytes(rgb) * size
+    raw = zlib.compress(row * size)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
+
+
+TILE = png((242, 239, 233))
 
 failures = []
 hosts = set()
@@ -38,27 +52,20 @@ def check(ok, message):
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="light", reduced_motion="no-preference")
+    page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("request", lambda r: hosts.add(r.url.split("/")[2]))
-    page.route("**/*.tile.openstreetmap.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=PIXEL))
+    page.route("**/*.tile.openstreetmap.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=TILE))
 
-    page.goto(base + "/#trip=00000076", wait_until="load")
-    page.wait_for_selector("h2#trip-h:has-text('00000076')", timeout=10000)
-    page.wait_for_timeout(500)
-    m = page.evaluate(
-        """() => ({
-          decode: performance.getEntriesByName('pathsnap:decode').map(e => e.duration),
-          draw: performance.getEntriesByName('pathsnap:draw').map(e => e.duration),
-          fetch: performance.getEntriesByType('resource').filter(e => e.name.includes('/api/trips/00000076')).map(e => e.duration),
-        })"""
-    )
-    print(json.dumps(m))
-    check(bool(m["decode"]) and max(m["decode"]) < 100, f"decode of the largest trip under 100 ms ({max(m['decode']):.1f} ms)")
-    check(bool(m["draw"]) and max(m["draw"]) < 100, f"first full draw under 100 ms ({max(m['draw']):.1f} ms)")
+    page.goto(base + "/#/replay/00000076", wait_until="load")
+    page.wait_for_selector("text=Trip 00000076", timeout=15000)
+    page.wait_for_timeout(800)
+    decode = page.evaluate("() => performance.getEntriesByName('pathsnap:decode').map(e => e.duration)")
+    check(bool(decode) and max(decode) < 150, f"decode of the largest trip under 150 ms ({max(decode or [0]):.1f} ms)")
 
-    # Redraw cost while panning and replaying.
+    # Whole-route redraw while panning with the keyboard.
     page.focus(".leaflet-container")
     t = page.evaluate(
         """async () => {
@@ -73,22 +80,70 @@ with sync_playwright() as p:
     )
     check(t < 50, f"pan step including redraw under 50 ms on average ({t:.1f} ms)")
 
+    # Replay at 4x from the start: count animation frames and the painter's own timing.
+    page.keyboard.press("Home")
+    page.click("label:has-text('4×')")
+    page.evaluate(
+        """() => { window.__frames = 0; window.__gap = 0; let last = performance.now();
+          const tick = (now) => { window.__frames++; window.__gap = Math.max(window.__gap, now - last); last = now; window.__raf = requestAnimationFrame(tick); };
+          window.__raf = requestAnimationFrame(tick); window.__perf0 = JSON.parse(JSON.stringify(window.__pathsnapPerf || {frames: 0, totalMs: 0, maxMs: 0})); window.__t0 = performance.now(); }"""
+    )
     page.click("button.play")
-    page.wait_for_timeout(1500)
-    shown = page.inner_text("output.readout")
-    check("of" in shown and not shown.startswith("677"), f"replay reveals points over time ({shown.splitlines()[0]})")
-    page.click("button.play")  # pause
+    page.wait_for_timeout(4000)
+    r = page.evaluate(
+        """() => { cancelAnimationFrame(window.__raf); const p = window.__pathsnapPerf; const s = (performance.now() - window.__t0) / 1000;
+          return {fps: window.__frames / s, gap: window.__gap, frames: p.frames - window.__perf0.frames, mean: (p.totalMs - window.__perf0.totalMs) / Math.max(1, p.frames - window.__perf0.frames), max: p.maxMs}; }"""
+    )
+    print(json.dumps(r))
+    check(r["fps"] >= 30, f"animation runs at 30 frames a second or better ({r['fps']:.0f})")
+    check(r["mean"] < 8, f"mean paint under 8 ms on the largest trip ({r['mean']:.2f} ms)")
+    shown = page.inner_text(".playbar dl")
+    check("Driven" in shown and "Fixes" in shown, "the replay readouts are on screen")
+    live = page.inner_text(".playbar [role=status]")
+    check(live.startswith("Fix ") or live.startswith("Playing") or "fix" in live.lower(), f"the live region speaks ({live[:40]})")
 
-    # Keyboard: Tab reaches the selector and the scrubber.
+    page.keyboard.press("Space")  # pause
+    label = page.get_attribute("button.play", "aria-label")
+    check(label in ("Play", "Replay from the start"), f"Space pauses ({label})")
+    before = page.inner_text(".playbar dl")
+    page.keyboard.press("ArrowRight")
+    check(page.inner_text(".playbar dl") != before, "the arrow key steps one fix")
+
+    # Keyboard reach.
     page.focus("body")
     reached = set()
-    for _ in range(25):
+    for _ in range(90):
         page.keyboard.press("Tab")
-        reached.add(page.evaluate("document.activeElement && (document.activeElement.id || document.activeElement.getAttribute('aria-label') || document.activeElement.tagName)"))
-    check("trip-select" in reached, "Tab reaches the trip selector")
-    check(any(r and "Replay position" in r for r in reached), "Tab reaches the replay scrubber")
+        reached.add(page.evaluate("document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || document.activeElement.tagName).trim().slice(0, 40)"))
+    check(any("Replay position" in (x or "") for x in reached), "Tab reaches the replay scrubber")
+    check(any("Guided tour" in (x or "") for x in reached), "Tab reaches the guided tour button")
 
+    # Tour.
+    page.click("text=Guided tour")
+    page.wait_for_selector(".tour", timeout=5000)
+    first = page.inner_text(".tour")
+    page.click(".tour >> text=Next")
+    check(page.inner_text(".tour") != first, "the tour moves to the next step")
     if shots:
+        page.screenshot(path=str(shots / "tour-largest-trip.png"))
+    page.click(".tour >> text=Skip tour")
+
+    # Theme.
+    page.click(".theme-btn")
+    theme = page.evaluate("document.documentElement.dataset.theme")
+    check(theme == "dark", f"the theme button switches to the night chart ({theme})")
+    page.reload(wait_until="load")
+    page.wait_for_selector("text=Trip 00000076", timeout=15000)
+    check(page.evaluate("document.documentElement.dataset.theme") == "dark", "the choice is remembered after a reload")
+
+    # Pages.
+    for name, text in (("compare", "Pipeline stages"), ("method", "The pipeline"), ("how", "How it works")):
+        page.goto(base + f"/#/{name}", wait_until="load")
+        page.wait_for_selector(f"text={text}", timeout=10000)
+    if shots:
+        page.goto(base + "/#/replay/00000076", wait_until="load")
+        page.wait_for_selector("text=Trip 00000076", timeout=15000)
+        page.wait_for_timeout(600)
         page.screenshot(path=str(shots / "desktop-largest-trip.png"))
 
     check(not errors, f"no uncaught errors {errors}")

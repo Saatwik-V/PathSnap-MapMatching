@@ -23,6 +23,13 @@ export function layerItems(trip: DecodedTrip | null): LegendItem[] {
         };
       case 'gps':
         return { id, label: 'GPS points', detail: trip ? `${fmtCount(trip.gps.count)} shown` : '', disabled: !trip };
+      case 'snap':
+        return {
+          id,
+          label: 'Snap lines',
+          detail: pred ? 'each reading to the nearest point on the route' : none,
+          disabled: !pred || !trip,
+        };
       case 'truth':
         return { id, label: 'True route', detail: trip ? `${fmtCount(trip.truth.count)} arcs` : '', disabled: !trip };
       case 'onRoute':
