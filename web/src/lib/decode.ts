@@ -1,4 +1,4 @@
-import type { ArcClass, DecodedGps, DecodedTrip, Partition, Segments, TripMetrics } from './types';
+import type { ArcClass, DecodedGps, DecodedTrip, Partition, PredRoute, Segments, TripMetrics } from './types';
 
 /** Thrown when a trip file does not match web/SCHEMA.md in a way that makes it undrawable. */
 export class DataError extends Error {
@@ -99,6 +99,18 @@ export function readArcClasses(raw: unknown, arcCount: number): Int8Array {
   return out;
 }
 
+/** A 0/1 flag list aligned with the shown points, or null when it is absent or the wrong length. */
+function flagList(v: unknown, n: number): Uint8Array | null {
+  if (!Array.isArray(v) || v.length !== n || n === 0) return null;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = v[i];
+    if (x !== 0 && x !== 1) return null;
+    out[i] = x;
+  }
+  return out;
+}
+
 function decodeGps(raw: unknown): DecodedGps {
   if (!isRecord(raw)) throw new DataError('gps is missing');
   const lat = numArray(raw.lat, 'gps.lat');
@@ -144,7 +156,27 @@ function decodeGps(raw: unknown): DecodedGps {
     step: isNum(raw.step) ? raw.step : null,
     nTotal: isNum(raw.n_total) ? raw.n_total : null,
     nTotalRange,
+    nearestOnRoute: flagList(raw.nearest_candidate_on_route, n),
+    trueInTop10: flagList(raw.true_road_in_top10, n),
+    obs: timeSource === 'idx' ? Float64Array.from(time as number[]) : Array.isArray(raw.idx) && raw.idx.length === n && raw.idx.every(isNum) ? Float64Array.from(raw.idx as number[]) : null,
   };
+}
+
+/** One route (`pred` or a stage route): arcs plus their classes, kept in step if a zero-length arc is dropped. */
+function decodeRoute(raw: Record<string, unknown>, nodeLat: number[], nodeLon: number[], what: string): PredRoute {
+  const predArcs = numArray(raw.arcs, `${what}.arcs`);
+  // arc_class is aligned with the arcs as listed, so read it before degenerate arcs could be dropped.
+  const aligned = readArcClasses(raw.arc_class, predArcs.length / 2);
+  const segs = resolveArcs(predArcs, nodeLat, nodeLon, what);
+  let classes = aligned;
+  if (segs.count !== aligned.length) {
+    const kept: number[] = [];
+    for (let k = 0; k < aligned.length; k++) if (predArcs[2 * k] !== predArcs[2 * k + 1]) kept.push(aligned[k] as number);
+    classes = Int8Array.from(kept);
+  }
+  const classCounts: Record<ArcClass, number> = { [-1]: 0, 0: 0, 1: 0, 2: 0 };
+  for (const c of classes) classCounts[c as ArcClass]++;
+  return { ...segs, classes, classCounts };
 }
 
 const METRIC_KEYS: (keyof TripMetrics)[] = [
@@ -227,22 +259,7 @@ export function decodeTrip(raw: unknown): DecodedTrip {
   const truthSegs = resolveArcs(numArray(truth.arcs, 'truth.arcs'), nodeLat, nodeLon, 'truth');
 
   let pred: DecodedTrip['pred'] = null;
-  if (isRecord(raw.pred) && raw.has_prediction !== false) {
-    const predArcs = numArray(raw.pred.arcs, 'pred.arcs');
-    // arc_class is aligned with the arcs as listed, so read it before degenerate arcs could be dropped.
-    const aligned = readArcClasses(raw.pred.arc_class, predArcs.length / 2);
-    const segs = resolveArcs(predArcs, nodeLat, nodeLon, 'pred');
-    let classes = aligned;
-    if (segs.count !== aligned.length) {
-      // A zero-length arc was dropped: keep classes in step by re-walking the list.
-      const kept: number[] = [];
-      for (let k = 0; k < aligned.length; k++) if (predArcs[2 * k] !== predArcs[2 * k + 1]) kept.push(aligned[k] as number);
-      classes = Int8Array.from(kept);
-    }
-    const classCounts: Record<ArcClass, number> = { [-1]: 0, 0: 0, 1: 0, 2: 0 };
-    for (const c of classes) classCounts[c as ArcClass]++;
-    pred = { ...segs, classes, classCounts };
-  }
+  if (isRecord(raw.pred) && raw.has_prediction !== false) pred = decodeRoute(raw.pred, nodeLat, nodeLon, 'pred');
 
   const bboxRaw = raw.bbox;
   const bbox =

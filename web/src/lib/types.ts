@@ -33,6 +33,11 @@ export interface TripIndexEntry {
   hmm_accuracy?: number;
   classifier_only_accuracy?: number;
   hmm_continuity_pct_after_repair?: number;
+  /** [lat, lon] of the middle of the trip's box. The data names no place, so this is all there is. */
+  centre?: [number, number];
+  truth_km?: number;
+  /** present when a story file exists for the trip (student-test trips only) */
+  story?: { level: 'full' | 'points'; nearest_road_accuracy?: number; classifier_accuracy?: number };
 }
 
 export interface TripIndex {
@@ -68,7 +73,19 @@ export interface DecodedGps {
   step: number | null;
   nTotal: number | null;
   nTotalRange: [number, number] | null;
+  /** 1 when the single nearest candidate road of a fix is on the reference route (student_test only; a naive baseline, not PathSnap). */
+  nearestOnRoute: Uint8Array | null;
+  /** 1 when the reference road is among the 10 candidates of a fix (student_test only; the ceiling of candidate generation). */
+  trueInTop10: Uint8Array | null;
+  /** Observation index (0-based, in the original trip) of each shown point, when the file gives it. */
+  obs: Float64Array | null;
 }
+
+/** A PathSnap route: directed arcs in driving order with one correctness class per arc. */
+export type PredRoute = Segments & { classes: Int8Array; classCounts: Record<ArcClass, number> };
+
+/** The four stages of the pipeline, in order. */
+export type StageId = 'nearest' | 'classifier' | 'hmm' | 'repair';
 
 export interface DecodedTrip {
   id: string;
@@ -80,12 +97,14 @@ export interface DecodedTrip {
   focus: [number, number, number, number];
   network: Segments & { sampled: boolean; sourceArcs: number | null; duplicatesDropped: number };
   truth: Segments;
-  pred: (Segments & { classes: Int8Array; classCounts: Record<ArcClass, number> }) | null;
+  pred: PredRoute | null;
   gps: DecodedGps;
   metrics: TripMetrics;
 }
 
 export interface SummaryPipeline {
+  /** mean of the ten trips for the nearest-road baseline, from the optional story block of the summary */
+  nearestAccuracyPct?: number | null;
   classifierAccuracyPct: number | null;
   hmmAccuracyPct: number | null;
   repairAccuracyPct: number | null;
@@ -124,4 +143,53 @@ export interface DecodedSummary {
   tripsHmmBeatClassifier: number | null;
   evaluator: { nTrips: number | null; meanAccuracyPct: number | null; note: string | null } | null;
   rows: SummaryTripRow[];
+}
+
+/** One stage of a story file. Per-fix arrays are aligned with the trip's shown points. */
+export interface DecodedStage {
+  id: StageId;
+  label: string;
+  /** over ALL observations of the trip */
+  nCorrect: number;
+  nWrong: number;
+  nWrongTwin: number;
+  /** fraction 0..1 */
+  accuracy: number;
+  continuityPct: number | null;
+  /** per shown fix: 0 right, 1 wrong, 2 wrong on the reverse twin of a route arc */
+  code: Uint8Array;
+  /** per shown fix: correct observations among observations 0..idx inclusive, counted over ALL observations */
+  running: Int32Array;
+  /** the stage's own route (level full only); arc classes are worked out against the reference route */
+  route: PredRoute | null;
+  /** per shown fix, the index of the route arc the stage chose (level full only) */
+  at: Int32Array | null;
+}
+
+/** The candidates of one fix, nearest first. Geometry is present at level full only. */
+export interface InspectorCands {
+  /** observation index */
+  obs: number;
+  prob: number[];
+  emission: number[];
+  dist: number[];
+  onRoute: number[];
+  reverse: number[];
+  pickClassifier: number;
+  pickHmm: number | null;
+  /** lat1, lon1, lat2, lon2 per candidate, or null */
+  latlon: Float64Array | null;
+  /** x1, y1, x2, y2 per candidate in normalised Web Mercator, or null */
+  world: Float64Array | null;
+}
+
+export interface DecodedStory {
+  id: string;
+  level: 'full' | 'points';
+  nTotal: number;
+  nShown: number;
+  scoring: string;
+  stages: Partial<Record<StageId, DecodedStage>>;
+  stageOrder: StageId[];
+  inspector: { k: number; sigmaM: number; betaM: number; emissionFormula: string; fixes: InspectorCands[] };
 }

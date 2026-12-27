@@ -3,7 +3,9 @@
 export const REPO_URL = 'https://github.com/Saatwik-V/PathSnap-MapMatching';
 export const DOCS_URL = `${REPO_URL}/tree/main/docs`;
 
-export const REPLAY_LABEL = 'Replay of saved results. Live matching needs the course dataset, which is not published.';
+export const REPLAY_LABEL = 'Precomputed replay of saved results, not live inference.';
+/** The two limits that belong next to the accuracy numbers, in one short note. */
+export const SCORE_CAVEAT = 'Right means the chosen road is anywhere on the true route. The ten trips also guided the HMM settings.';
 
 export const OSM_CREDIT = '\u00a9 OpenStreetMap contributors';
 export const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
@@ -24,3 +26,8 @@ export const CAVEAT_DEV =
   'This is a development result on 10 held-out trips. They were held out from training, but they also guided the choice of the HMM settings, so it is not a blind test.';
 export const CAVEAT_CONNECTED = 'Connected is not correct: continuity counts joined-up roads, not whether the route is right.';
 export const CAVEAT_LENIENT = 'Accuracy is lenient: a point counts as right when its road is anywhere on the true route, whatever the timing.';
+
+/** The one line the landing opens with, and the labels the story and the guide share. */
+export const HEADLINE = 'GPS wanders. PathSnap finds the road.';
+export const STORY_BUTTON = 'Watch the 45-second story';
+export const GHOST_NOTE = 'This trip has no saved route for this stage. The final route is shown faded.';

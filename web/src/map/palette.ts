@@ -22,6 +22,8 @@ export interface Palette {
   snap: string;
   vehicle: string;
   vehicleStroke: string;
+  /** the roads lit by the inspector */
+  cand: string;
   /** neatline labels */
   label: string;
   labelHalo: string;
@@ -45,6 +47,7 @@ export const LIGHT: Palette = {
   snap: 'rgba(23, 35, 45, 0.55)',
   vehicle: '#17232d',
   vehicleStroke: '#ffffff',
+  cand: '#007fc8',
   label: '#17232d',
   labelHalo: 'rgba(237,240,238,0.92)',
 };
@@ -67,6 +70,7 @@ export const DARK: Palette = {
   snap: 'rgba(240, 228, 66, 0.6)',
   vehicle: '#f0e442',
   vehicleStroke: '#07111a',
+  cand: '#6fd3ff',
   label: '#cfdde5',
   labelHalo: 'rgba(12,24,34,0.9)',
 };

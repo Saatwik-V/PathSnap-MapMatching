@@ -18,9 +18,22 @@ vi.mock('../src/map/MapStage', () => ({
     setRevealWhole() {}
     setInsets() {}
     setReducedMotion() {}
-    spotlight() {}
     zoomBy() {}
     bind() {}
+    setEffects() {}
+    setMoment() {}
+    setGhost() {}
+    setPointFlags() {}
+    setFromFix() {}
+    setFollow() {}
+    flyToPoint() {}
+    focusFix() {}
+    panToFix() {}
+    pulseSwap() {}
+    fixNear() {
+      return null;
+    }
+    map = { getZoom: () => 14 };
     destroy() {}
   },
 }));

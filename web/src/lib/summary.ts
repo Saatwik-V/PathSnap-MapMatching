@@ -12,6 +12,7 @@ export function decodeSummary(raw: unknown): DecodedSummary | null {
   const pooled = isRecord(st.pooled_over_points) ? st.pooled_over_points : {};
   const dir = isRecord(st.direction_errors) ? st.direction_errors : {};
   const repair = isRecord(st.repair) ? st.repair : {};
+  const storyMean = isRecord(raw.story) && isRecord(raw.story.mean_of_trips_pct) ? raw.story.mean_of_trips_pct : {};
   const ev = isRecord(raw.evaluator_dry_run) ? raw.evaluator_dry_run : null;
 
   const rows: SummaryTripRow[] = [];
@@ -38,6 +39,7 @@ export function decodeSummary(raw: unknown): DecodedSummary | null {
     nPoints: num(st.n_points),
     note: str(st.note),
     pipeline: {
+      nearestAccuracyPct: num(storyMean.nearest_road_accuracy),
       classifierAccuracyPct: num(mean.classifier_only_accuracy),
       hmmAccuracyPct: num(mean.hmm_accuracy),
       repairAccuracyPct: num(mean.hmm_plus_repair_accuracy),
