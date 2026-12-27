@@ -33,8 +33,10 @@ The files in this folder are **adapted** from the original data and from this pr
   trip they are a random sample capped at 4000 arcs (`network.sampled`).
 * Coordinates are rounded to 6 decimals and stored in a column format.
 * The predicted route and all metrics are this project's own output, not part of the original dataset.
-* `story/*.json` holds per-stage results of a re-run of this project's saved pipeline (classifier, HMM, repair) and, for two trips, candidate road geometry
-  recovered by matching the saved features to the saved map. It is derived from the files above and this project's own results, not from raw dataset files.
+* `story/*.json` holds per-stage results of a re-run of this project's pipeline (nearest road, classifier, HMM, repair) on all ten student-test trips. The
+  re-run read the original course files (`.track`, `.nodes`, `.arcs`, `.route`), which are **not** published; the story files contain this project's own
+  results, road-network nodes (coordinates rounded to 6 decimals) of the arcs on the routes and the candidate arcs, and the sha256 of the four course
+  files per trip (so a maintainer can confirm they hold the same input). Derived from the files above and this project's own results.
 
 ## Licence of these files
 

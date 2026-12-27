@@ -58,12 +58,12 @@ in its reference route (after the 13th arc). It is kept as is and pinned in a te
 
 Since this note was written, a re-run of the saved pipeline produced part of what was listed as missing (see [11-story-data-feasibility.md](11-story-data-feasibility.md)):
 
-* **Per-point right/wrong flag:** now available for the nearest-road baseline and the classifier for all ten student-test trips, and for the HMM and repair stages for the two trips whose map holds the complete network (`00000007`, `00000052`). It is in `web/api/data/story/<id>.json`, not in the trip files (those are unchanged).
-* **Classifier-only route:** available as a route only for those two trips; for the other eight there is no arc geometry for 20% to 60% of the candidates.
-* **Counts cover all observations**, not just the shown subsample: the scoreboards are computed over every observation from `results/test_features.csv`.
-* Still missing: HMM-level flags for the other eight trips (a re-run on the sampled network lands near but not on the saved numbers), transition scores, latency for student-test trips, evaluator geometry.
+* **Per-point right/wrong flag:** now available for all four stages (nearest road, classifier, HMM, repair) for all ten student-test trips. The HMM and repair stages come from a re-run of the project's own pipeline on the raw course files, which reproduced every saved number exactly. It is in `web/api/data/story/<id>.json`, not in the trip files (those are unchanged).
+* **Stage routes** (nearest road, classifier, HMM, repair) are available for all ten trips, with the arc chosen at every shown fix.
+* **Counts cover all observations**, not just the shown subsample: the scoreboards are computed over every observation from `results/test_features.csv` and the re-run.
+* Still missing: transition scores, latency for student-test trips, evaluator geometry.
 
-Build: `python scripts/build_story_data.py` then `python scripts/build_replay_data.py` (`make story-data`); `--check` on both. Format: [`web/SCHEMA.md`](../web/SCHEMA.md). Tests: `tests/test_story_data.py`.
+Build: `PATHSNAP_STUDENT_DIR=<course folder student_test> python scripts/build_story_data.py` (maintainer step, needs the raw course files), then `python scripts/build_replay_data.py` (`make story-data`); `--check` on both (without the variable, `build_story_data.py --check` verifies the committed files, which is what CI does). Format: [`web/SCHEMA.md`](../web/SCHEMA.md). Tests: `tests/test_story_data.py`.
 
 ## Honest limits that carry over
 
