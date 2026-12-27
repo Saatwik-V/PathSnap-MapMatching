@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { decodeTrip } from '../src/lib/decode';
-import { analyseTrip } from '../src/lib/analysis';
 import { formatRoute, parseHash } from '../src/lib/router';
 import { findTwinCluster } from '../src/lib/tour';
-import { polyline, readData, tinyTrip } from './helpers';
+import { polyline, readData } from './helpers';
 
 /** Arcs along a line with the given classes; arc k runs from lat 10 + k*0.001 to 10 + (k+1)*0.001. */
 function classed(classes: number[]) {

@@ -8,7 +8,7 @@ import { decodeStory } from '../src/lib/storyData';
 import { decodeSummary } from '../src/lib/summary';
 import { inspectorIndex, momentFacts, nearbyRoads, nearestInspected, pickBusyFix, shownIndexOf, stepInspected } from '../src/lib/moment';
 import type { TripIndexEntry } from '../src/lib/types';
-import { readData, tinyTrip } from './helpers';
+import { pointsStoryFile, readData, tinyTrip } from './helpers';
 
 const full = () => {
   const trip = decodeTrip(readData('trips/00000007.json'));
@@ -16,7 +16,7 @@ const full = () => {
 };
 const points = () => {
   const trip = decodeTrip(readData('trips/00000000.json'));
-  return { trip, story: decodeStory(readData('story/00000000.json'), trip)! };
+  return { trip, story: decodeStory(pointsStoryFile('00000000'), trip)! };
 };
 const entries = (readData('index.json') as { trips: TripIndexEntry[] }).trips;
 const entry = (id: string) => entries.find((e) => e.id === id);

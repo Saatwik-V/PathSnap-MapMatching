@@ -35,6 +35,14 @@ export function createReplayApiMiddleware(): Connect.NextHandleFunction {
       }
       if (p === '/api/summary') return send(res, 200, await readData('summary.json'));
       if (p === '/api/models') return send(res, 200, await readData('models.json'));
+      const st = /^\/api\/trips\/([^/]+)\/story$/.exec(p);
+      if (st && st[1] && ID_PATTERN.test(st[1])) {
+        try {
+          return send(res, 200, await readData(`story/${st[1]}.json`));
+        } catch {
+          return send(res, 404, { detail: 'story not found' });
+        }
+      }
       const m = /^\/api\/trips\/([^/]+)$/.exec(p);
       if (m && m[1] && ID_PATTERN.test(m[1])) {
         try {

@@ -48,3 +48,31 @@ export function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** A level "points" story file (the schema keeps it for trips whose HMM could not be re-run): the full file with the hmm and repair stages, every route and the road geometry taken out. */
+export function pointsStoryFile(id: string): Record<string, unknown> {
+  const raw = JSON.parse(JSON.stringify(readData(`story/${id}.json`))) as {
+    level: string;
+    nodes?: unknown;
+    stage_order: string[];
+    stages: Record<string, Record<string, unknown>>;
+    inspector: { cands: Record<string, unknown>[] };
+    source?: unknown;
+  };
+  raw.level = 'points';
+  delete raw.nodes;
+  delete raw.source;
+  raw.stage_order = ['nearest', 'classifier'];
+  delete raw.stages.hmm;
+  delete raw.stages.repair;
+  for (const st of Object.values(raw.stages)) {
+    delete st.route;
+    delete st.at;
+  }
+  for (const c of raw.inspector.cands) {
+    delete c.u;
+    delete c.v;
+    delete c.pick_hmm;
+  }
+  return raw;
+}
