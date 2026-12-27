@@ -17,8 +17,8 @@ export const BEATS: readonly Beat[] = [
   { id: 'dots', caption: 'A car drives. GPS says where, but only roughly.', seconds: 8 },
   { id: 'roads', caption: 'Zoom in on one dot: several roads are close enough to be the one.', seconds: 7 },
   { id: 'route', caption: 'PathSnap chooses the most believable road sequence and draws it.', seconds: 9 },
-  { id: 'twin', caption: 'Orange: right street, wrong side. That is 40% of all its mistakes.', seconds: 8 },
-  { id: 'numbers', caption: 'Each stage fixes something. Averages over 10 test trips.', seconds: 9 },
+  { id: 'twin', caption: 'Orange: right street, wrong side. 40.1% of all mistakes are this kind.', seconds: 8 },
+  { id: 'numbers', caption: 'Each stage fixes something. Average over the 10 test trips.', seconds: 9 },
   { id: 'drive', caption: 'Now you drive. Tap a stage, a trip, or the map.', seconds: null },
 ] as const;
 
@@ -113,7 +113,7 @@ export interface SceneSpec {
   maskTwin: boolean;
   /** show the candidate roads around one chosen fix */
   focus: 'none' | 'fix' | 'twin';
-  /** the stage rail is on screen and stepping through its rows (0..2), else null */
+  /** the stage rail is on screen and stepping through its rows (0..3), else null */
   stageStep: number | null;
 }
 
@@ -129,7 +129,7 @@ export function sceneFor(beat: number, p: number): SceneSpec {
     case 'twin':
       return { clock: 1, layers: { ...all, truth: true }, maskTwin: false, focus: 'twin', stageStep: null };
     case 'numbers':
-      return { clock: 1, layers: { ...all }, maskTwin: false, focus: 'none', stageStep: Math.min(2, Math.floor(p * 3)) };
+      return { clock: 1, layers: { ...all }, maskTwin: false, focus: 'none', stageStep: Math.min(3, Math.floor(p * 4)) };
     default:
       return { clock: null, layers: { ...all, truth: true, snap: true }, maskTwin: false, focus: 'none', stageStep: null };
   }

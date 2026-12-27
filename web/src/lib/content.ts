@@ -3,7 +3,9 @@
 export const REPO_URL = 'https://github.com/Saatwik-V/PathSnap-MapMatching';
 export const DOCS_URL = `${REPO_URL}/tree/main/docs`;
 
-export const REPLAY_LABEL = 'Replay of saved results. Live matching needs the course dataset, which is not published.';
+export const REPLAY_LABEL = 'Precomputed replay of saved results, not live inference.';
+/** The two limits that belong next to the accuracy numbers, in one short note. */
+export const SCORE_CAVEAT = 'Right means the chosen road is anywhere on the true route. The ten trips also guided the HMM settings.';
 
 export const OSM_CREDIT = '\u00a9 OpenStreetMap contributors';
 export const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';

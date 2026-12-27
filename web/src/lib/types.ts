@@ -103,6 +103,8 @@ export interface DecodedTrip {
 }
 
 export interface SummaryPipeline {
+  /** mean of the ten trips for the nearest-road baseline, from the optional story block of the summary */
+  nearestAccuracyPct?: number | null;
   classifierAccuracyPct: number | null;
   hmmAccuracyPct: number | null;
   repairAccuracyPct: number | null;

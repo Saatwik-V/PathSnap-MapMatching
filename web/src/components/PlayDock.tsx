@@ -69,13 +69,13 @@ export function PlayDock({ engine, count, canSplit, split, onSplit, onInspect, i
           Before / after
         </button>
       </div>
-      <button type="button" className="inspect inspect-quiet" aria-pressed={follow} onClick={() => onFollow(!follow)} disabled={empty} title="Keep the car in view, like a dash camera">
+      <button type="button" className="inspect inspect-quiet" aria-pressed={follow} onClick={() => onFollow(!follow)} disabled={empty} aria-label="Follow" title="Keep the car in view, like a dash camera">
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
           <path d="M8 1.5l5 12-5-3-5 3z" fill="currentColor" />
         </svg>
         <span>Follow</span>
       </button>
-      <button type="button" className="inspect" aria-pressed={inspecting} data-hint={hints.map ? '' : undefined} onClick={onInspect} disabled={empty} title="Freeze on a fix and see the roads it chose between (I)">
+      <button type="button" className="inspect" aria-pressed={inspecting} data-hint={hints.map ? '' : undefined} onClick={onInspect} disabled={empty} aria-label="Inspect" title="Freeze on a fix and see the roads it chose between (I)">
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
           <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
           <path d="M8 0.8v3.4M8 11.8v3.4M0.8 8h3.4M11.8 8h3.4" stroke="currentColor" strokeWidth="1.6" />

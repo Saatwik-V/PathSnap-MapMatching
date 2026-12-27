@@ -187,10 +187,11 @@ describe('resolving one stage for the map', () => {
 describe('the numbers the story counts up', () => {
   it('come from the summary and stay null when it lacks them', () => {
     const n = storyNumbers(decodeSummary(readData('summary.json')));
+    expect(n.nearest).toBeCloseTo(51.8, 1);
     expect(n.classifier).toBeCloseTo(86.3, 1);
     expect(n.hmm).toBeCloseTo(88.9, 1);
     expect(n.repairContinuity).toBeCloseTo(99.0, 1);
-    expect(storyNumbers(null)).toEqual({ classifier: null, hmm: null, repairContinuity: null, joinedBefore: null });
+    expect(storyNumbers(null)).toEqual({ nearest: null, classifier: null, hmm: null, repairContinuity: null, joinedBefore: null });
   });
   it('count up smoothly and clamp', () => {
     expect(countUp(10, 20, 0)).toBe(10);

@@ -113,6 +113,7 @@ export function resolveStage(trip: DecodedTrip, story: DecodedStory | null, id: 
 
 /** The three averages the story counts up, from the summary the API serves. Null parts stay null. */
 export interface StoryNumbers {
+  nearest: number | null;
   classifier: number | null;
   hmm: number | null;
   repairContinuity: number | null;
@@ -121,6 +122,7 @@ export interface StoryNumbers {
 }
 export function storyNumbers(s: DecodedSummary | null): StoryNumbers {
   return {
+    nearest: s?.pipeline.nearestAccuracyPct ?? null,
     classifier: s?.pipeline.classifierAccuracyPct ?? null,
     hmm: s?.pipeline.hmmAccuracyPct ?? null,
     repairContinuity: s?.pipeline.repairContinuityPct ?? null,

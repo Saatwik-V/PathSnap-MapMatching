@@ -537,9 +537,11 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
           engine.step(e.shiftKey ? -10 : -1);
           break;
         case 'Home':
+          e.preventDefault();
           engine.seekFix(1);
           break;
         case 'End':
+          e.preventDefault();
           engine.seek(engine.span);
           break;
         case '1':
@@ -621,6 +623,7 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
                   {STORY_BUTTON}
                 </button>
               )}
+              <p className="stamp-inline">{REPLAY_LABEL}</p>
             </div>
           )}
           {locked && beatId === 'numbers' && <StoryNumbers numbers={numbers} step={sceneNow.stageStep ?? 0} p={beatProgress(storyState)} reduced={reducedMotion} />}
@@ -629,7 +632,7 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
         </div>
 
         <div className="col col-right">
-          {trip && analysis && view && !(facts && phone) && (
+          {trip && analysis && view && !(facts && phone) && !(phone && locked && beatId === 'numbers') && (
             <Scoreboard trip={viewTrip as DecodedTrip} analysis={analysis} engine={engine} stage={row} quiet={locked && (beatId === 'dots' || beatId === 'roads')} baseFix={locked && beatId === 'dots' ? stretch.from : 0} baseMetres={locked && beatId === 'dots' ? (analysis.trail.cum[stretch.from] ?? 0) : 0} stageHasRoute={view.ownRoute && !view.noRoute && effectiveFlags.twin} code={view.code} running={view.running} reducedMotion={reducedMotion} />
           )}
           {facts && !phone && <MomentCard facts={facts} onStep={stepMoment} onClose={closeMoment} />}

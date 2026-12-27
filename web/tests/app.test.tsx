@@ -94,7 +94,7 @@ describe('Replay view', () => {
   it('opens on the default trip with the headline, the replay label, paused and fully revealed, and no story on its own', async () => {
     render(<App api={createApi(fakeFetch(defaults()))} />);
     expect(screen.getByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
-    expect(screen.getByText(REPLAY_LABEL)).toBeInTheDocument();
+    expect(screen.getAllByText(REPLAY_LABEL).length).toBeGreaterThan(0); // the desktop stamp and the phone line (CSS shows one)
     expect(await mapRegion('00000007')).toBeInTheDocument();
     await waitFor(() => expect(lastTrip()).toBe('00000007'));
     expect(await tripBtn('00000007')).toHaveAttribute('aria-current', 'true');

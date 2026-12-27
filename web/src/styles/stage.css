@@ -148,7 +148,8 @@
 .hud .toasts,
 .hud .lead,
 .hud .lead h1,
-.hud .stamp {
+.hud .stamp,
+.hud .stamp-inline {
   pointer-events: none;
 }
 .col {
@@ -391,6 +392,15 @@
   background: repeating-linear-gradient(135deg, var(--s-hmm) 0 3px, transparent 3px 5px);
   outline: 1px solid var(--s-hmm);
   outline-offset: -1px;
+}
+.rail-caveat {
+  padding: 0.3rem 0.4rem 0.1rem;
+  font-size: 0.68rem;
+  line-height: 1.3;
+  color: var(--ink-2);
+}
+.stamp-inline {
+  display: none;
 }
 .rail-key {
   display: flex;
@@ -852,6 +862,7 @@
   border-color: var(--rule);
 }
 .story-caption {
+  text-wrap: balance;
   font-family: var(--sign-font);
   font-weight: 600;
   font-size: 1.85rem;
@@ -1325,24 +1336,28 @@
     grid-row: 1 / 3;
   }
   .stamp {
-    top: auto;
-    bottom: 3.15rem;
-    max-width: calc(100% - 1rem);
-    font-size: 0.62rem;
-    z-index: 2;
-  }
-  .stage[data-story] .stamp {
-    bottom: auto;
-    top: 0.2rem;
     display: none;
+  }
+  .stamp-inline {
+    display: block;
+    margin-top: 0.3rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--ink-2);
+    text-shadow:
+      0 0 6px var(--panel-a),
+      0 0 10px var(--panel-a);
   }
   .bottom {
     left: 0.5rem;
     right: 0.5rem;
     bottom: 5.4rem;
   }
-  .leaflet-bottom {
+  .stage .leaflet-bottom {
     bottom: 3rem;
+  }
+  .stage[data-story] .leaflet-bottom {
+    bottom: 0;
   }
   .dock {
     gap: 0.35rem;
@@ -1376,8 +1391,11 @@
     right: 0;
     bottom: calc(100% + 0.4rem);
   }
-  .story {
+  .story,
+  .story[data-beat='drive'] {
+    top: auto;
     bottom: 0.5rem;
+    width: min(46rem, calc(100% - 1.5rem));
     padding: 0.6rem 0.8rem 0.5rem;
   }
   .story-caption {

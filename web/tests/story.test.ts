@@ -20,8 +20,8 @@ describe('story beats', () => {
     const summary = readData('summary.json');
     const m = /"pooled_share_of_wrong_points_on_twin":\s*(0\.\d+)/.exec(JSON.stringify(summary));
     expect(m).not.toBeNull();
-    const stated = Number(/(\d+)%/.exec(BEATS.find((b) => b.id === 'twin')!.caption)![1]);
-    expect(Math.round(Number(m![1]) * 100)).toBe(stated); // 0.4012 pooled over the ten trips
+    const stated = Number(/(\d+\.\d)%/.exec(BEATS.find((b) => b.id === 'twin')!.caption)![1]);
+    expect(Number((Number(m![1]) * 100).toFixed(1))).toBe(stated); // 0.4012 pooled over the ten trips: 40.1%
     const s = decodeSummary(summary)!;
     expect(s.pipeline.classifierAccuracyPct).toBeCloseTo(86.3, 1);
     expect(s.pipeline.hmmAccuracyPct).toBeCloseTo(88.9, 1);
@@ -117,9 +117,9 @@ describe('what each beat asks of the map', () => {
 
   it('steps through the three stage rows during the numbers beat', () => {
     expect(sceneFor(4, 0).stageStep).toBe(0);
-    expect(sceneFor(4, 0.5).stageStep).toBe(1);
-    expect(sceneFor(4, 0.99).stageStep).toBe(2);
-    expect(sceneFor(4, 1).stageStep).toBe(2);
+    expect(sceneFor(4, 0.5).stageStep).toBe(2);
+    expect(sceneFor(4, 0.99).stageStep).toBe(3);
+    expect(sceneFor(4, 1).stageStep).toBe(3);
   });
 });
 

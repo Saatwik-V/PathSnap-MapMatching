@@ -1,3 +1,4 @@
+import { SCORE_CAVEAT } from '../lib/content';
 import { fmtFraction, fmtPercentValue } from '../lib/format';
 import type { StageId, StageRow } from '../lib/stages';
 
@@ -50,6 +51,7 @@ export function StageRail({ rows, active, onPick, hint }: Props) {
       <p className="rail-key">
         <span className="key-solid" /> right road <span className="key-hatch" /> joined up
       </p>
+      <p className="rail-caveat">{SCORE_CAVEAT}</p>
     </section>
   );
 }
