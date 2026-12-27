@@ -1,0 +1,122 @@
+/** Types for the replay data described in web/SCHEMA.md (version 1). Fields marked optional there are optional here. */
+
+export type Partition = 'student_test' | 'training' | 'evaluator';
+
+/** Per-trip metrics. Accuracies and shares are fractions 0..1; fields ending `_pct` are percentages 0..100. */
+export interface TripMetrics {
+  n_points?: number;
+  hmm_accuracy?: number;
+  direction_agnostic_accuracy?: number;
+  classifier_only_accuracy?: number;
+  classifier_only_continuity_pct?: number;
+  hmm_continuity_pct_before_repair?: number;
+  hmm_continuity_pct_after_repair?: number;
+  gaps_repaired?: number;
+  gaps_unrepairable?: number;
+  wrong_points?: number;
+  wrong_reverse_twin_share?: number;
+  wrong_reverse_twin_points_approx?: number;
+  no_true_candidate_share?: number;
+  longest_wrong_run?: number;
+}
+
+export interface TripIndexEntry {
+  id: string;
+  partition: Partition;
+  counts_towards_accuracy_claims: boolean;
+  has_prediction: boolean;
+  bytes?: number;
+  n_points?: number | null;
+  n_gps_shown?: number;
+  truth_arcs?: number;
+  pred_arcs?: number;
+  hmm_accuracy?: number;
+  classifier_only_accuracy?: number;
+  hmm_continuity_pct_after_repair?: number;
+}
+
+export interface TripIndex {
+  mode?: string;
+  trips: TripIndexEntry[];
+}
+
+/** 0 on the reference route, 1 reverse-direction twin of a reference arc, 2 neither. -1: the file gave no usable class. */
+export type ArcClass = -1 | 0 | 1 | 2;
+
+/** A set of directed arcs, already resolved from the node table. */
+export interface Segments {
+  /** lat1, lon1, lat2, lon2 per arc (WGS84 degrees). */
+  latlon: Float64Array;
+  /** x1, y1, x2, y2 per arc in normalised Web Mercator (0..1), so drawing is a multiply and a subtract. */
+  world: Float64Array;
+  count: number;
+}
+
+export interface DecodedGps {
+  count: number;
+  lat: Float64Array;
+  lon: Float64Array;
+  worldX: Float64Array;
+  worldY: Float64Array;
+  /** Seconds from the first shown point. Built from `t`, else from `idx`, else the point order. */
+  time: Float64Array;
+  timeSource: 't' | 'idx' | 'order';
+  /** Duration covered by the shown points, in seconds on the same scale as `time`. */
+  span: number;
+  step: number | null;
+  nTotal: number | null;
+  nTotalRange: [number, number] | null;
+}
+
+export interface DecodedTrip {
+  id: string;
+  partition: Partition;
+  countsTowardsAccuracy: boolean;
+  hasPrediction: boolean;
+  bbox: [number, number, number, number];
+  /** Bounds of the GPS points and both routes only (not the grey network), used to frame the map. */
+  focus: [number, number, number, number];
+  network: Segments & { sampled: boolean; sourceArcs: number | null; duplicatesDropped: number };
+  truth: Segments;
+  pred: (Segments & { classes: Int8Array; classCounts: Record<ArcClass, number> }) | null;
+  gps: DecodedGps;
+  metrics: TripMetrics;
+}
+
+export interface SummaryPipeline {
+  classifierAccuracyPct: number | null;
+  hmmAccuracyPct: number | null;
+  repairAccuracyPct: number | null;
+  classifierContinuityPct: number | null;
+  hmmContinuityBeforePct: number | null;
+  repairContinuityPct: number | null;
+  directionAgnosticAccuracyPct: number | null;
+}
+
+export interface SummaryTripRow {
+  id: string;
+  partition: string;
+  hasGeometry: boolean;
+  nPoints: number | null;
+  hmmAccuracy: number | null;
+  classifierAccuracy: number | null;
+  continuityPct: number | null;
+  wrongReverseTwinShare: number | null;
+}
+
+export interface DecodedSummary {
+  nTrips: number | null;
+  nPoints: number | null;
+  note: string | null;
+  pipeline: SummaryPipeline;
+  pooledWrongPoints: number | null;
+  pooledPoints: number | null;
+  pooledTwinShare: number | null;
+  perTripTwinShareMean: number | null;
+  twinPointsApprox: number | null;
+  gapsRepaired: number | null;
+  gapsUnrepairable: number | null;
+  tripsHmmBeatClassifier: number | null;
+  evaluator: { nTrips: number | null; meanAccuracyPct: number | null; note: string | null } | null;
+  rows: SummaryTripRow[];
+}
