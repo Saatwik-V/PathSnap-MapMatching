@@ -100,7 +100,7 @@ prediction and do not colour points right or wrong. Do not colour GPS points as 
 | `no_true_candidate_share` | fraction | share of points with no route arc among the 10 candidates |
 | `longest_wrong_run` | count | longest run of consecutive wrong points |
 
-Not available: latency for student-test trips (only the 10 evaluator trips have it, in `summary.json`), per-stage routes
+Not available in `trips/<id>.json` (some of it is in the story files, see below): latency for student-test trips (only the 10 evaluator trips have it, in `summary.json`), per-stage routes
 for the classifier-only variant, raw GPS beyond the shown subsample.
 
 ## `summary.json`
@@ -147,6 +147,103 @@ Which number is which (this is easy to get wrong):
 * `student_test_*`: the same fitted models scored on the 10 student-test trips. Held out from training, but the HMM settings were chosen on them, so a development result. `student_test_top1_accuracy` is the share of GPS points whose highest-probability candidate is on the route. It is **not** the 86.3% "classifier alone" figure of `summary.json`, which comes from the tuned model in `hmm_vs_classifier_studenttest.csv`.
 * `route_continuity_pct`: mean continuity of the HMM, Viterbi and repair route when that model supplies the probabilities. Repair joins gaps by construction, so all five land at 99.0 to 99.2 and the column hardly separates them.
 * `hmm_settings.cells`: means over the 10 student-test trips. The cell (25, 50) is the headline row (88.86%, 99.01%, 1,639 and 64 gaps).
+
+## Story data (additive, optional): stages, per-fix scoreboard and decision inspector
+
+New in this revision. Everything here is **optional and additive**: `schema_version` stays 1, no existing field changes, and a client that
+ignores it keeps working. Produced by `scripts/build_story_data.py` (see `docs/11-story-data-feasibility.md` for how the data was obtained
+and why only some trips get everything). The data is a **replay of a re-run of the saved pipeline**, not live matching.
+
+Where it appears
+* `index.json` trip entries (student-test trips only) gain optional `centre`, `truth_km` and `story`.
+* `GET /api/trips/{id}/story` returns `web/api/data/story/<id>.json` (404 for trips without one; same ETag, caching and 422 rules as `/api/trips/{id}`).
+* `summary.json` gains an optional top-level `story` block (stage means over the ten trips).
+
+### Two levels
+
+| `level` | Trips | What the story file holds |
+|---|---|---|
+| `"full"` | `00000007`, `00000052` | all four stages with a route and per-fix flags, plus the inspector **with candidate road geometry** |
+| `"points"` | the other eight student-test trips | stages `nearest` and `classifier` with per-fix flags and scoreboard, plus the inspector **without road geometry**. No `hmm` and no `repair` stage, no stage routes |
+
+Why: the HMM stage needs the whole road graph. The graph is only complete in the saved maps for two trips. For those two the re-run
+reproduces the saved numbers **exactly**; for the other eight it does not, so nothing HMM-derived is published for them (they still have
+the existing `pred` route and `metrics`, from the trip file). A UI must branch on `level` and on which `stages` keys exist.
+
+### `index.json` additions
+
+```ts
+interface IndexEntryStoryExtras {
+  centre?: [number, number];          // [lat, lon] centre of the trip's bbox, 4 decimals
+  truth_km?: number;                  // length of the reference route, km, 2 decimals (haversine along its arcs)
+  story?: { level: "full" | "points"; file: string; bytes: number; nearest_road_accuracy: number; classifier_accuracy: number };
+}
+```
+No place name is given: nothing in the data names a place, so none is guessed. Show `centre` and `truth_km`.
+
+### `story/<id>.json`
+
+```ts
+type Stage = "nearest" | "classifier" | "hmm" | "repair";
+
+interface StoryDoc {
+  schema_version: 1;
+  id: string;                          // same as the trip id
+  level: "full" | "points";
+  n_total: number;                     // GPS observations in the trip (== trip.gps.n_total == metrics.n_points)
+  n_shown: number;                     // == trip.gps.n_shown; every per-fix array below has exactly this length
+  step: number;                        // == trip.gps.step; per-fix arrays are aligned with trip.gps.idx
+  stage_order: Stage[];                // the stages present, in pipeline order
+  codes: { ok: 0; wrong: 1; wrong_reverse_twin: 2 };
+  scoring: string;                     // the definition of right/wrong, in words
+  nodes?: { lat: number[]; lon: number[] };   // level "full" only: node table for every arc list in THIS file (not the trip file's table)
+  stages: Partial<Record<Stage, StageData>>;
+  inspector: Inspector;
+  verification: { check: string; ok: boolean }[];   // every check the build made; all ok === true or the file is not written
+}
+
+interface StageData {
+  label: string;                       // "Nearest road", "Classifier alone", "+ HMM and Viterbi", "+ Connectivity repair"
+  n_correct: number;                   // over ALL n_total observations (not just the shown ones)
+  accuracy: number;                    // fraction 0..1, == n_correct / n_total
+  n_wrong: number;                     // == n_total - n_correct
+  n_wrong_reverse_twin: number;        // of the wrong ones, how many sit on the opposite-direction twin of a route arc
+  continuity_pct?: number;             // percent; present for stages with a route (level "full"); nearest and classifier use the project's per-observation rule
+  code: (0 | 1 | 2)[];                 // per shown fix: 0 ok, 1 wrong, 2 wrong but on the reverse twin of a route arc
+  running_correct: number[];           // per shown fix i: correct observations among observations 0..gps.idx[i] inclusive, counted over ALL observations
+  route?: { arcs: number[]; n_arcs: number };  // level "full" only: flat [u0, v0, u1, v1, ...], node indices into story.nodes, driving order
+  at?: number[];                       // level "full" only: per shown fix, index (0-based) of the arc in route that the stage chose for that fix
+}
+
+interface Inspector {
+  k: number;                           // candidates per fix (10)
+  sigma_m: number;                     // HMM emission sigma used by the pipeline (25)
+  beta_m: number;                      // HMM transition beta (50). Transition scores are NOT included
+  emission_formula: string;
+  fixes: number[];                     // observation indices (subset of trip.gps.idx), about every 10th shown fix, at least 40 per trip
+  cands: InspectorFix[];               // same length as fixes
+}
+
+interface InspectorFix {             // all arrays have length <= k and are ordered nearest-first (index == candidate_rank)
+  prob: number[];                      // classifier probability that this candidate is on the route, 4 decimals
+  emission: number[];                  // prob * exp(-dist^2 / (2 sigma^2)), floored at 1e-6, 6 significant digits; NOT normalised
+  dist_m: number[];                    // perpendicular distance from the fix to the candidate, metres
+  on_route: (0 | 1)[];                 // candidate arc is on the reference route (the project's label)
+  reverse_of_route: (0 | 1)[];         // candidate is not on the route but its opposite-direction twin is
+  pick_classifier: number;             // index into the arrays above: the candidate with the highest prob
+  pick_hmm?: number;                   // level "full" only: index of the arc the HMM/Viterbi decode chose for this fix
+  u?: number[]; v?: number[];          // level "full" only: node indices (into story.nodes) of each candidate arc, driving direction u -> v
+}
+```
+
+Rules for the UI
+* `code`, `running_correct` and `at` are aligned with `trip.gps.idx` (not with the inspector's `fixes`). Running accuracy at shown fix `i` is
+  `running_correct[i] / (trip.gps.idx[i] + 1)`; the last value divided by the last observation count equals `accuracy` (up to the unshown tail).
+* Stage routes are separate from `trip.pred`. For `repair`, the route equals `trip.pred.arcs` arc for arc (checked by the build), but is expressed in `story.nodes`.
+* `hmm` is the decode **before** connectivity repair (it can contain jumps between arcs that do not join); `repair` splices bridge arcs into those jumps. Per-fix flags are identical for the two (repair never changes the per-fix assignment).
+* `nearest` is the project's candidate rank 0: the arc whose **midpoint** is closest. The two sides of a street have the same midpoint, so this baseline is a coin flip between the two directions.
+* "Right" is the project's own definition (`label_y`): the chosen arc is **anywhere** on the reference route. It ignores timing. See `scoring`.
+* Nothing here is computed in the browser or on the server: it is all precomputed. Do not call it live matching.
 
 ## Honest limits to carry into the UI
 
