@@ -8,7 +8,7 @@ you can watch a drive, see how far each GPS reading sits from the matched road, 
 
 ## Pages
 
-The header has five links, and every page has its own hash URL.
+The header has six links, a status dot for the API and the theme switch, and every page has its own hash URL.
 
 | Page | URL | What it is |
 |---|---|---|
@@ -16,7 +16,18 @@ The header has five links, and every page has its own hash URL.
 | Compare | `#/compare` | Pipeline stages, the ten trips one by one, the opposite-direction share of the errors, and the five model families. |
 | How it works | `#/how` | The step-by-step explainer. It is its own module (`web/src/explainer/`) and is loaded only when this page opens. |
 | Method | `#/method` | An interactive pipeline diagram, the settings and evidence for each stage, who built what, the limits and future work. |
+| System | `#/system` | What is deployed and whether it answers right now: live API health, the endpoint table, the architecture, build facts, and an honest note on how the demo works. |
 | Source | the repository | A link out. |
+
+### System, and the status dot
+
+A recruiter with two minutes should be able to see that the frontend and the backend are really deployed. So the header carries a dot that is driven by a real `GET /api/health`: when the page opens, once a minute while the tab is visible, and on demand.
+Green with a circle means it answered `status: ok` in under 2.5 s, and the tooltip reads "Replay API live, 11 trips, data version <v>" (the parts the answer lacks are left out). Amber with a triangle means it answered but said something other than ok, sent something unexpected, or took longer than 2.5 s.
+Red with a square means no answer. The label changes with the shape and the colour, so colour is never the only cue. The dot links to the System page.
+
+The System page shows the same check in full (status, mode, trips, data version, round-trip time and when it finished), a table with a `HEAD` request to each public endpoint (only the status and time are read), and the chain browser, web app on Vercel, Python FastAPI function on Vercel, precomputed replay data.
+It says plainly that there is no database: the data is JSON files shipped inside the function. It lists the build commit and branch only when Vercel provided them (`VERCEL_GIT_COMMIT_SHA` and `VERCEL_GIT_COMMIT_REF`, injected with Vite's `define`); a local build shows its build time and says it has no commit.
+The "How this demo works" note repeats the honesty rules in plain words: it replays saved results, it matches nothing live, and the dataset is credited (the footer line is unchanged).
 
 ### Replay
 
@@ -125,7 +136,7 @@ In production the Python function serves the same five URLs (`/api/health`, `/ap
 
 ## Tests
 
-`npm run test` runs 219 tests (Vitest, Testing Library, jsdom, no network):
+`npm run test` runs 230 tests (Vitest, Testing Library, jsdom, no network):
 
 * decoding, the formatters, summary and model decoding, including absent fields;
 * the nearest-point grid against brute force on random data, the monotone reveal mapping, heading, the trail and the replay engine (fake timers), the tour steps including the cluster finder, and hash routing with the old links;
@@ -141,8 +152,8 @@ In my sandbox the largest trip (00000076, 220 KB) decoded in 9 to 17 ms, replaye
 
 ## Size
 
-Production build: the main JavaScript is 443 KB raw, **137 KB gzipped** (React, Leaflet and the app); Compare is 4.8 KB gzipped and Method 4.6 KB, loaded on demand. CSS is 44 KB, 13.6 KB gzipped. Two Latin-subset font files, 40 KB and 51 KB.
-The explainer is a separate chunk of 21 KB gzipped (and 5 KB of CSS), loaded when How it works opens. All the JavaScript together is about 168 KB gzipped, against the budget I set of about 220 KB.
+Production build: the main JavaScript is 447 KB raw, **139 KB gzipped** (React, Leaflet and the app); Compare is 4.8 KB gzipped and Method 4.6 KB, loaded on demand. CSS is 44 KB, 13.6 KB gzipped. Two Latin-subset font files, 40 KB and 51 KB.
+The explainer is a separate chunk of 21 KB gzipped (and 5 KB of CSS), loaded when How it works opens. All the JavaScript together is about 173 KB gzipped, against the budget I set of about 220 KB.
 
 ## Limits
 

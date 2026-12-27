@@ -4,6 +4,7 @@ import { VIEW_TITLES } from './lib/router';
 import { useRoute } from './hooks/useRoute';
 import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion';
 import { useTheme } from './hooks/useTheme';
+import { useHealth } from './hooks/useHealth';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { LoadingSheet } from './components/Status';
@@ -13,6 +14,7 @@ import { ReplayView } from './views/ReplayView';
 const CompareView = lazy(() => import('./views/CompareView'));
 const MethodView = lazy(() => import('./views/MethodView'));
 const HowView = lazy(() => import('./views/HowView'));
+const SystemView = lazy(() => import('./views/SystemView'));
 
 class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -40,6 +42,7 @@ export default function App({ api: apiProp, autoplay = false }: { api?: Api; aut
   const [route, go] = useRoute();
   const [theme, toggleTheme] = useTheme();
   const reduced = usePrefersReducedMotion();
+  const health = useHealth(api);
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
 
@@ -59,7 +62,7 @@ export default function App({ api: apiProp, autoplay = false }: { api?: Api; aut
       <a className="skip" href="#main" onClick={(e) => (e.preventDefault(), main.current?.focus())}>
         Skip to the content
       </a>
-      <Header route={route} theme={theme} onToggleTheme={toggleTheme} />
+      <Header route={route} theme={theme} onToggleTheme={toggleTheme} health={health.state} />
       <main id="main" ref={main} tabIndex={-1} className="main">
         {route.view === 'replay' && (
           <ReplayView api={api} tripId={route.trip} onTrip={(id) => go({ view: 'replay', trip: id })} theme={theme} reducedMotion={reduced} autoplay={autoplay} />
@@ -69,6 +72,7 @@ export default function App({ api: apiProp, autoplay = false }: { api?: Api; aut
             {route.view === 'compare' && <CompareView api={api} onOpenTrip={(id) => go({ view: 'replay', trip: id })} />}
             {route.view === 'method' && <MethodView api={api} />}
             {route.view === 'how' && <HowView theme={theme} />}
+            {route.view === 'system' && <SystemView api={api} health={health.state} onRecheck={health.check} checking={health.busy} />}
           </Suspense>
         </Boundary>
       </main>

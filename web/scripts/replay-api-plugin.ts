@@ -25,7 +25,10 @@ export function createReplayApiMiddleware(): Connect.NextHandleFunction {
     const p = url.pathname.replace(/\/+$/, '');
     if (!p.startsWith('/api/') && p !== '/api') return next();
     try {
-      if (p === '/api/health') return send(res, 200, { status: 'ok', mode: 'replay', source: 'vite-dev-plugin' });
+      if (p === '/api/health') {
+        const index = JSON.parse(await readData('index.json')) as { trips?: unknown[] };
+        return send(res, 200, { status: 'ok', mode: 'replay', trips: index.trips?.length ?? 0, source: 'vite-dev-plugin' });
+      }
       if (p === '/api/trips') {
         const index = JSON.parse(await readData('index.json')) as Record<string, unknown>;
         return send(res, 200, { ...index, mode: 'replay' });
