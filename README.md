@@ -10,9 +10,9 @@
 
 ## Watch the walkthrough
 
-https://github.com/user-attachments/assets/1fc78a58-8b8b-4133-8f46-215ef196fd47
+<a href="docs/assets/pathsnap-walkthrough.mp4"><img src="docs/assets/pathsnap-walkthrough-poster.jpg" width="100%" alt="Play the 63-second walkthrough video"></a>
 
-<sub>About 70 seconds: the problem, the approach, how it fits together, then results from 10 held-out trips. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
+<sub>About 63 seconds, no sound (click the image to play): the problem, the approach, how it fits together, then the live replay and results from 10 held-out trips. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
 
 ## What it does
 
@@ -67,6 +67,17 @@ The main remaining error is direction. The two sides of a street are almost iden
 ## Live demo
 
 **Live demo: <https://pathsnap-replay.vercel.app>** (Vercel free tier: a static page plus one small Python function).
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/live-replay.png" alt="The live replay: a real trip with noisy GPS points, the true route and the matched route on a map"></td>
+    <td width="50%"><img src="docs/assets/live-compare.png" alt="The compare view: the classifier alone against the classifier plus HMM"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Replay a trip</sub></td>
+    <td align="center"><sub>Compare the two stages</sub></td>
+  </tr>
+</table>
 
 An interactive replay of the saved results for the 10 student-test trips and 1 training trip: noisy GPS points, the true route and the route PathSnap matched, with the opposite-direction errors marked. It replays results the real pipeline produced earlier. It cannot match a new trip, because the course dataset is not published. How it is built, and what it can and cannot show: [docs/09-frontend.md](docs/09-frontend.md) and [docs/08-live-demo-architecture.md](docs/08-live-demo-architecture.md).
 
