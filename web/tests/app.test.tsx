@@ -274,6 +274,24 @@ describe('Replay view', () => {
     expect(screen.getByRole('region', { name: 'Scoreboard' })).toHaveTextContent('Fixes25/1,354'); // the shown point 13 is the 25th reading: the page draws every other one of 1,354
   });
 
+  it('keeps the moment of the trip when the stage changes, and shows that stage\'s whole-trip figure next to the running one', async () => {
+    const user = userEvent.setup();
+    render(<App api={createApi(fakeFetch({ ...defaults(), [API.story('00000007')]: () => response(readData('story/00000007.json')) }))} />);
+    await mapRegion('00000007');
+    const slider = screen.getByRole('slider', { name: /Replay position/ });
+    await user.keyboard('{Home}{Shift>}{ArrowRight}{ArrowRight}{/Shift}'); // fix 21 of 677, paused
+    expect(slider).toHaveValue('21');
+    const rail = screen.getByRole('region', { name: 'Pipeline stages' });
+    await user.click(within(rail).getByRole('button', { name: /^Classifier alone/ }));
+    expect(slider).toHaveValue('21'); // not sent back to the start
+    const board = screen.getByRole('region', { name: 'Scoreboard' });
+    expect(board).toHaveTextContent('Classifier alone');
+    expect(board).toHaveTextContent('whole trip: 89.4%');
+    await user.click(within(rail).getByRole('button', { name: /^\+ HMM/ }));
+    expect(slider).toHaveValue('21');
+    expect(board).toHaveTextContent('whole trip: 93.9%');
+  });
+
   it('shows the data credit in the footer, once', async () => {
     render(<App api={createApi(fakeFetch(defaults()))} />);
     await mapRegion('00000007');
