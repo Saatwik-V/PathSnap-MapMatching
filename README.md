@@ -12,7 +12,13 @@
 
 https://github.com/user-attachments/assets/6db8f312-d904-4937-8ba6-8fdd05771aeb
 
-<sub>About 63 seconds, no sound: the problem, the approach, how it fits together, then the live replay and results from 10 held-out trips. The video shows the interface as it was before the redesign. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
+<sub>About 63 seconds, no sound: the problem, the approach, how it fits together, then the live replay and results from 10 held-out trips. The replay screens in this video are from before the redesign; the recording below shows the current page. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
+
+### The redesigned replay
+
+https://github.com/user-attachments/assets/41e178fe-bde1-4cfd-aabd-51d3e960c498
+
+<sub>About 76 seconds, no sound, a screen recording of the live page: the Story of one real trip, the Compare page and the Method page. The Map view is not in this recording; it needs map tiles from the internet.</sub>
 
 ## What it does
 
@@ -55,7 +61,7 @@ I compared five model families under trip-grouped cross-validation. HistGradient
 
 The HMM improved accuracy on **10 of 10** trips (+2.5 points on average, bootstrap interval +1.7 to +3.4). With only ten trips the mean accuracy itself is uncertain: its 95% interval is 85% to 92%, and single trips range from 76% to 97%. Every number in this table is recomputed from the saved result files by `make verify-numbers` ([docs/results/headline-numbers.md](docs/results/headline-numbers.md)); the classifier part is re-derived from the committed model and features by `make reproduce-small`. The HMM and repair numbers were also re-run from the original course files for all ten trips and reproduced exactly (a maintainer step, because the files are not in the repository; the per-fix results are published in `web/api/data/story/`, see [docs/11](docs/11-story-data-feasibility.md)).
 
-The main remaining error is direction. The two sides of a street are almost identical segments, so the decoder sometimes picks the wrong one and the path stays connected while accuracy drops. Pooled over the ten trips, about 40% of the wrong points are on the opposite-direction twin of a route arc.
+Direction is a large share of the remaining error. The two sides of a street are almost identical segments, so the decoder sometimes picks the wrong one and the path stays connected while accuracy drops. Pooled over the ten trips, about 40% of the wrong points are on the opposite-direction twin of a route arc (960 of 2,393 after the HMM). For the classifier alone it is about 26% (738 of 2,875): the HMM removes scattered mistakes more than wrong-direction ones.
 
 ## Kept honest
 
@@ -110,7 +116,7 @@ The tests use hand-computed toy roads (geometry, features, Viterbi checked again
 ## Limitations
 
 - One dataset, ten development trips, no test on other cities or sampling rates
-- Lenient accuracy metric; direction errors are the dominant residual error
+- Lenient accuracy metric; opposite-direction errors are 40.1% of the wrong points that remain after the HMM
 - Candidates come from a KD-tree over arc midpoints, which can miss a very long road (0.4% to 5.2% of points have no correct candidate among the 10)
 - The API has no authentication and is meant for a trusted network; models are pickle files guarded by a checksum, not made safe by it
 - The Dockerfile has never been built by the author
