@@ -26,6 +26,8 @@ interface Props {
   baseMetres?: number;
 }
 
+const MIN_FIXES_FOR_SHARE = 10;
+
 /** A number that eases to its new value over a moment, so a change is seen as a change. */
 function useTween(target: number | null, reduced: boolean, ms = 700): number | null {
   const [shown, setShown] = useState<number | null>(target);
@@ -66,7 +68,9 @@ export function Scoreboard({ trip, analysis, engine, stage, stageHasRoute, code,
   const acc = stage?.accuracy ?? null;
   const target = acc !== null ? acc * 100 : null;
   const tweened = useTween(perPoint ? null : target, reducedMotion, 600);
-  const big = perPoint ? (live.rightShare === null ? null : live.rightShare * 100) : tweened;
+  // A share of one or two fixes ("1 of 1 right = 100%") says nothing, so hold the number until a few have passed.
+  const enough = live.fixes >= MIN_FIXES_FOR_SHARE;
+  const big = perPoint ? (live.rightShare === null || !enough ? null : live.rightShare * 100) : tweened;
   const hasPred = trip.pred !== null;
 
   const bigText = big === null ? ABSENT : `${big.toFixed(1)}%`;
@@ -103,6 +107,11 @@ export function Scoreboard({ trip, analysis, engine, stage, stageHasRoute, code,
         <span className="score-num">{bigText}</span>
         <span className="score-label">{label}</span>
       </p>
+      {perPoint && acc !== null && (
+        <p className="score-whole" title="The same figure as this stage's bar in the pipeline panel">
+          whole trip: <strong>{(acc * 100).toFixed(1)}%</strong>
+        </p>
+      )}
       <dl className="score-live">
         <div>
           <dt>Fixes</dt>

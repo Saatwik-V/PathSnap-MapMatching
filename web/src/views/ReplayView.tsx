@@ -473,9 +473,12 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
       markUsed('stages');
       closeMoment();
       map?.pulseSwap();
-      engine.seek(0);
-      if (!reducedMotion) engine.play();
-      else engine.seek(spanOf);
+      // Switching stage keeps the moment of the trip you are at, so the scoreboard shows each stage at the same point and the two can be
+      // compared. Only a replay that has not started yet is started.
+      if (engine.t <= 0) {
+        if (reducedMotion) engine.seek(spanOf);
+        else engine.play();
+      }
     },
     [map, engine, reducedMotion, markUsed, spanOf, closeMoment],
   );
