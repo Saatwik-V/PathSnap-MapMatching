@@ -50,6 +50,9 @@ export default function MethodView({ api }: { api: Api }) {
         <p className="lede">
           PathSnap turns noisy GPS points into the sequence of roads a vehicle drove. These are its stages. Hover, tap or tab to a stage for what it does, its settings and the evidence for it in the repository's documents.
         </p>
+        <p>
+          To see the decoding step by step on a small made-up road network, open <a href="#/how">How it works</a>.
+        </p>
       </header>
 
       <section className="block" aria-labelledby="m-flow">

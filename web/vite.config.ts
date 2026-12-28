@@ -2,6 +2,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { replayApiPlugin } from './scripts/replay-api-plugin.ts';
+import { tripFactsPlugin } from './scripts/trip-facts-plugin.ts';
 
 // `npm run dev` and `npm run preview` serve /api/* straight from web/api/data, so the page works with no Python.
 // In production the Python backend serves the same five URLs and this plugin is not part of the build.
@@ -14,7 +15,7 @@ const define = {
 
 export default defineConfig({
   define,
-  plugins: [react(), replayApiPlugin()],
+  plugins: [react(), replayApiPlugin(), tripFactsPlugin()],
   build: {
     outDir: 'dist',
     sourcemap: false,

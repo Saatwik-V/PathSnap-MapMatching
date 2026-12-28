@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, type ErrorInfo, type ReactNode } from 'react';
 import { createApi, type Api } from './lib/api';
 import { VIEW_TITLES } from './lib/router';
 import { useRoute } from './hooks/useRoute';
@@ -8,13 +8,20 @@ import { useHealth } from './hooks/useHealth';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { LoadingSheet } from './components/Status';
-import { ReplayView } from './views/ReplayView';
+import StoryView from './views/StoryView';
 
-// Everything but the replay loads on demand, so the first screen carries only the map code.
+// Everything but the story loads on demand, so the first screen carries no map library.
+const ReplayView = lazy(() => import('./views/ReplayView'));
 const CompareView = lazy(() => import('./views/CompareView'));
 const MethodView = lazy(() => import('./views/MethodView'));
 const HowView = lazy(() => import('./views/HowView'));
 const SystemView = lazy(() => import('./views/SystemView'));
+
+/** Data saver on, or a device that reports 2 GB of memory or less: treated like reduced motion. */
+function lowPower(): boolean {
+  const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+  return nav.connection?.saveData === true || (nav.deviceMemory !== undefined && nav.deviceMemory <= 2);
+}
 
 class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -37,7 +44,7 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
-export default function App({ api: apiProp, autoplay = false }: { api?: Api; autoplay?: boolean }) {
+export default function App({ api: apiProp }: { api?: Api }) {
   const api = useMemo(() => apiProp ?? createApi(), [apiProp]);
   const [route, go] = useRoute();
   const [theme, toggleTheme] = useTheme();
@@ -45,15 +52,9 @@ export default function App({ api: apiProp, autoplay = false }: { api?: Api; aut
   const health = useHealth(api);
   const main = useRef<HTMLElement>(null);
   const first = useRef(true);
-  const [guideAsk, setGuideAsk] = useState(false);
-  const askGuide = useCallback(() => {
-    if (route.view !== 'replay') go({ view: 'replay', trip: null });
-    setGuideAsk(true);
-  }, [route.view, go]);
-
   // A new section gets its own title and the focus, so a keyboard or screen-reader user starts at the top of it.
   useEffect(() => {
-    document.title = route.view === 'replay' ? 'PathSnap replay: noisy GPS in, road sequence out' : `${VIEW_TITLES[route.view]} | PathSnap`;
+    document.title = route.view === 'story' ? 'PathSnap replay: noisy GPS in, road sequence out' : `${VIEW_TITLES[route.view]} | PathSnap`;
     if (first.current) {
       first.current = false;
       return;
@@ -67,13 +68,12 @@ export default function App({ api: apiProp, autoplay = false }: { api?: Api; aut
       <a className="skip" href="#main" onClick={(e) => (e.preventDefault(), main.current?.focus())}>
         Skip to the content
       </a>
-      <Header route={route} theme={theme} onToggleTheme={toggleTheme} health={health.state} onGuide={askGuide} />
+      <Header route={route} theme={theme} onToggleTheme={toggleTheme} health={health.state} />
       <main id="main" ref={main} tabIndex={-1} className="main">
-        {route.view === 'replay' && (
-          <ReplayView api={api} tripId={route.trip} onTrip={(id) => go({ view: 'replay', trip: id })} theme={theme} reducedMotion={reduced} autoplay={autoplay} guideRequest={guideAsk} onGuideHandled={() => setGuideAsk(false)} />
-        )}
         <Boundary>
           <Suspense fallback={<LoadingSheet label="Loading" />}>
+            {route.view === 'story' && <StoryView api={api} theme={theme} calm={reduced || lowPower()} health={health.state} />}
+            {route.view === 'replay' && <ReplayView api={api} tripId={route.trip} onTrip={(id) => go({ view: 'replay', trip: id })} theme={theme} reducedMotion={reduced} />}
             {route.view === 'compare' && <CompareView api={api} onOpenTrip={(id) => go({ view: 'replay', trip: id })} />}
             {route.view === 'method' && <MethodView api={api} />}
             {route.view === 'how' && <HowView theme={theme} />}
