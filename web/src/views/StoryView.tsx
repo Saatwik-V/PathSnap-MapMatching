@@ -150,7 +150,7 @@ export default function StoryView({ api, theme, calm, health }: { api: Api; them
               <p>PathSnap takes the 10 closest road pieces and scores each one on distance, heading and speed. Ringed dots have their scores saved: point at one.</p>
               {scene && fix && (
                 <>
-                  <table className="cands">
+                  <table className="scene-cands">
                     <caption>
                       Reading {lens + 1} of {scene.fixes.length} ringed
                     </caption>

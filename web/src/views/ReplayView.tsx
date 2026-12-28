@@ -604,13 +604,13 @@ export default function ReplayView({ api, tripId, onTrip, theme, reducedMotion }
             </div>
           )}
           {locked && beatId === 'numbers' && <StoryNumbers numbers={numbers} step={sceneNow.stageStep ?? 0} p={beatProgress(storyState)} reduced={reducedMotion} />}
-          {!locked && !phone && rail}
           {!locked && !phone && (
             <details className="fold" open={layersOpen || guide.state.open} onToggle={(e) => setLayersOpen(e.currentTarget.open && !guide.state.open)}>
               <summary>Layers and legend</summary>
               {chips}
             </details>
           )}
+          {!locked && !phone && rail}
         </div>
 
         <div className="col col-right">

@@ -1449,6 +1449,7 @@
   }
   .moment {
     max-height: 42vh;
+    overflow-y: auto;
   }
   .sheet-wrap {
     position: absolute;
@@ -1572,4 +1573,39 @@
 }
 .fold-trips > summary {
   margin-left: 0.75rem;
+}
+
+.score-live dd {
+  white-space: nowrap;
+}
+.col-right .score-live dd {
+  font-size: 1.1rem;
+}
+@media (max-width: 759px) {
+  /* The map is what a phone visitor came for: the heading is kept for screen readers and the scoreboard is one slim strip. */
+  .lead h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lead-actions {
+    margin-top: 0;
+  }
+  .col-right {
+    top: 3.2rem;
+  }
+  .stage[data-story] .col-right {
+    top: 0.5rem;
+  }
+  .col-right .score-num {
+    font-size: 1.9rem;
+  }
+  .col-right .score-live {
+    gap: 0.8rem;
+  }
+  .col-right .score-live dd {
+    font-size: 0.875rem;
+  }
 }

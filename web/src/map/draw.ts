@@ -237,7 +237,9 @@ export function drawLive(ctx: CanvasRenderingContext2D, f: Frame, s: Scene, p: P
   const g = trip.gps;
   if (flags.gps) {
     const n = Math.min(p.shown, g.count);
-    const r = f.zoom >= 16 ? 4.2 : f.zoom >= 15 ? 3.6 : f.zoom >= 13 ? 2.8 : 2.2;
+    // At whole-trip zooms a thousand outlined dots merge into a black line that hides the route, so there they are small and bare.
+    const overview = f.zoom < 12.5;
+    const r = f.zoom >= 16 ? 4.2 : f.zoom >= 15 ? 3.6 : f.zoom >= 13 ? 2.8 : overview ? 1.2 : 2.2;
     ctx.lineWidth = f.zoom >= 13 ? 1 : 0.7;
     ctx.fillStyle = palette.gpsFill;
     ctx.strokeStyle = palette.gpsStroke;
@@ -251,7 +253,7 @@ export function drawLive(ctx: CanvasRenderingContext2D, f: Frame, s: Scene, p: P
       ctx.arc(x, y, r, 0, Math.PI * 2);
     }
     ctx.fill();
-    ctx.stroke();
+    if (!overview) ctx.stroke();
   }
   const pf = s.fx?.pointFlags ?? null;
   if (flags.gps && pf) {
