@@ -51,7 +51,7 @@ export function PipelineChart({ pipeline }: { pipeline: SummaryPipeline }) {
         <defs>
           <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <rect width="5" height="5" fill="#fff" />
-            <rect width="2" height="5" fill="#0b3a5e" />
+            <rect width="2" height="5" fill="var(--c-onroute)" />
           </pattern>
         </defs>
         {[0, 25, 50, 75, 100].map((tick) => (
@@ -84,7 +84,7 @@ export function PipelineChart({ pipeline }: { pipeline: SummaryPipeline }) {
         </span>
         <span>
           <svg width="22" height="12" aria-hidden="true">
-            <rect width="22" height="12" fill="url(#hatch)" stroke="#0b3a5e" />
+            <rect width="22" height="12" fill="url(#hatch)" stroke="var(--c-onroute)" />
           </svg>
           Continuity: route joins up
         </span>

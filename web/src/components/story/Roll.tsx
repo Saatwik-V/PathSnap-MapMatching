@@ -4,7 +4,7 @@ const MS = 900;
 const ease = (p: number) => 1 - Math.pow(1 - p, 3);
 
 /**
- * A percentage that rolls from the last value to the new one, widening as it grows (the font's width axis). The animation writes to the
+ * A percentage that rolls from the last value to the new one. The animation writes to the
  * DOM directly so React does not re-render every frame; screen readers get the final value only.
  */
 export function Roll({ value, calm, className = '' }: { value: number | null; calm: boolean; className?: string }) {
@@ -18,7 +18,6 @@ export function Roll({ value, calm, className = '' }: { value: number | null; ca
     const put = (v: number) => {
       shown.current = v;
       node.textContent = `${v.toFixed(1)}%`;
-      node.style.fontStretch = `${70 + 0.45 * v}%`;
     };
     if (value === null) {
       node.textContent = '\u2014';
