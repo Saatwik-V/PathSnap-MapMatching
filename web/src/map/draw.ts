@@ -243,7 +243,7 @@ export function drawLive(ctx: CanvasRenderingContext2D, f: Frame, s: Scene, p: P
     ctx.lineWidth = f.zoom >= 13 ? 1 : 0.7;
     ctx.fillStyle = palette.gpsFill;
     ctx.strokeStyle = palette.gpsStroke;
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = overview ? 0.5 : 1;
     ctx.beginPath();
     for (let i = s.fx?.fromFix ?? 0; i < n; i++) {
       const x = (g.worldX[i] as number) * f.scale - f.offX;
@@ -254,6 +254,7 @@ export function drawLive(ctx: CanvasRenderingContext2D, f: Frame, s: Scene, p: P
     }
     ctx.fill();
     if (!overview) ctx.stroke();
+    ctx.globalAlpha = 1;
   }
   const pf = s.fx?.pointFlags ?? null;
   if (flags.gps && pf) {

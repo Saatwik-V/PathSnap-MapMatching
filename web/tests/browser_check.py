@@ -3,16 +3,18 @@
     cd web && npm run build && npx vite preview --port 4173 &
     python tests/browser_check.py http://127.0.0.1:4173 [screenshot-dir]
 
-Needs python `playwright` and a system Chrome (it does not download a browser). It checks that
+Needs python `playwright` and a system Chrome (it does not download a browser; set CHROME_PATH if it is not at
+/usr/bin/google-chrome). It checks that
   * the largest trip (00000076, about 220 KB) decodes quickly and replays smoothly (paint cost per frame
     and animation frame rate while the drive replay runs at 4x with the snap lines on),
   * the replay readouts move, the keyboard shortcuts work and Tab reaches the controls,
-  * the guided tour opens and moves on,
+  * the guide opens and moves on,
   * the dark theme can be switched on and is remembered,
   * no request goes anywhere but this origin and the OpenStreetMap tile hosts, and nothing throws.
 Basemap tiles are answered locally, so it also runs without internet access.
 """
 import json
+import os
 import struct
 import sys
 import zlib
@@ -51,7 +53,7 @@ def check(ok, message):
 
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+    browser = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH", "/usr/bin/google-chrome"), args=["--no-sandbox"])
     ctx = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="light", reduced_motion="no-preference")
     page = ctx.new_page()
     errors = []
@@ -60,7 +62,7 @@ with sync_playwright() as p:
     page.route("**/*.tile.openstreetmap.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=TILE))
 
     page.goto(base + "/#/replay/00000076", wait_until="load")
-    page.wait_for_selector("text=Trip 00000076", timeout=15000)
+    page.wait_for_selector("text=Trip 76 on the map", timeout=15000)
     page.wait_for_timeout(800)
     decode = page.evaluate("() => performance.getEntriesByName('pathsnap:decode').map(e => e.duration)")
     check(bool(decode) and max(decode) < 150, f"decode of the largest trip under 150 ms ({max(decode or [0]):.1f} ms)")
@@ -97,17 +99,17 @@ with sync_playwright() as p:
     print(json.dumps(r))
     check(r["fps"] >= 30, f"animation runs at 30 frames a second or better ({r['fps']:.0f})")
     check(r["mean"] < 8, f"mean paint under 8 ms on the largest trip ({r['mean']:.2f} ms)")
-    shown = page.inner_text(".playbar dl")
+    shown = page.locator("dl.score-live").inner_text()
     check("Driven" in shown and "Fixes" in shown, "the replay readouts are on screen")
-    live = page.inner_text(".playbar [role=status]")
+    live = page.locator("p.sr-only[role=status]").first.inner_text()
     check(live.startswith("Fix ") or live.startswith("Playing") or "fix" in live.lower(), f"the live region speaks ({live[:40]})")
 
     page.keyboard.press("Space")  # pause
     label = page.get_attribute("button.play", "aria-label")
     check(label in ("Play", "Replay from the start"), f"Space pauses ({label})")
-    before = page.inner_text(".playbar dl")
+    before = page.locator("dl.score-live").inner_text()
     page.keyboard.press("ArrowRight")
-    check(page.inner_text(".playbar dl") != before, "the arrow key steps one fix")
+    check(page.locator("dl.score-live").inner_text() != before, "the arrow key steps one fix")
 
     # Keyboard reach.
     page.focus("body")
@@ -116,25 +118,32 @@ with sync_playwright() as p:
         page.keyboard.press("Tab")
         reached.add(page.evaluate("document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || document.activeElement.tagName).trim().slice(0, 40)"))
     check(any("Replay position" in (x or "") for x in reached), "Tab reaches the replay scrubber")
-    check(any("Guided tour" in (x or "") for x in reached), "Tab reaches the guided tour button")
+    check(any((x or "") == "Guide" for x in reached), "Tab reaches the Guide button")
 
     # Tour.
-    page.click("text=Guided tour")
-    page.wait_for_selector(".tour", timeout=5000)
-    first = page.inner_text(".tour")
-    page.click(".tour >> text=Next")
-    check(page.inner_text(".tour") != first, "the tour moves to the next step")
+    page.click(".guide-btn")
+    page.wait_for_selector(".guide-card", timeout=5000)
+    first = page.inner_text(".guide-card")
+    page.click(".guide-next")
+    check(page.inner_text(".guide-card") != first, "the guide moves to the next step")
     if shots:
         page.screenshot(path=str(shots / "tour-largest-trip.png"))
-    page.click(".tour >> text=Skip tour")
+    page.click(".guide-skip")
 
     # Theme.
     page.click(".theme-btn")
     theme = page.evaluate("document.documentElement.dataset.theme")
     check(theme == "dark", f"the theme button switches to the night chart ({theme})")
     page.reload(wait_until="load")
-    page.wait_for_selector("text=Trip 00000076", timeout=15000)
+    page.wait_for_selector("text=Trip 76 on the map", timeout=15000)
     check(page.evaluate("document.documentElement.dataset.theme") == "dark", "the choice is remembered after a reload")
+
+    # The front page draws the story and moves to the next stage when scrolled.
+    page.goto(base + "/#/", wait_until="load")
+    page.wait_for_selector(".scene-canvas[data-beat=gps]", timeout=15000)
+    page.evaluate("() => { const e = document.querySelector('.step[data-beat=hmm]'); window.scrollTo(0, e.getBoundingClientRect().top + scrollY - innerHeight * 0.2); }")
+    page.wait_for_selector(".scene-canvas[data-beat=hmm]", timeout=5000)
+    check(True, "scrolling moves the story to the HMM stage")
 
     # Pages.
     for name, text in (("compare", "Pipeline stages"), ("method", "The pipeline"), ("how", "How PathSnap works"), ("system", "Is it running?")):
@@ -144,7 +153,7 @@ with sync_playwright() as p:
     check(True, "the header status dot turns live once /api/health answers")
     if shots:
         page.goto(base + "/#/replay/00000076", wait_until="load")
-        page.wait_for_selector("text=Trip 00000076", timeout=15000)
+        page.wait_for_selector("text=Trip 76 on the map", timeout=15000)
         page.wait_for_timeout(600)
         page.screenshot(path=str(shots / "desktop-largest-trip.png"))
 

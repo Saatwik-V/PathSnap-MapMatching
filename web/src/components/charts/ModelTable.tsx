@@ -27,7 +27,7 @@ export function ModelTable({ models }: Props) {
   const note = (r: ModelRow) =>
     r.cvMacroF1 !== null && r.cvMacroF1 === bestF1 ? 'best by cross-validation' : r.name.startsWith('Histogram') ? 'the one used and tuned' : '';
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" tabIndex={0} role="region" aria-label="Model comparison table">
       <table className="models">
         <caption>
           Five model families. Cross-validation columns come from the 80 training trips; student-test columns are the same fitted models on the ten held-out trips, which also guided the HMM settings.

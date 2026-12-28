@@ -3,21 +3,26 @@
 This note describes the site in `web/`: what it shows, why it looks the way it does, what its data can and cannot show, how to run and test it, and where it falls short.
 The backend and deployment are in [08-live-demo-architecture.md](08-live-demo-architecture.md); the data format is in [`web/SCHEMA.md`](../web/SCHEMA.md) and [07-replay-data.md](07-replay-data.md).
 
-The first version was a map with a side panel, and it looked too basic next to what other people had built for the same assignment. This version keeps the same data and the same honesty rules and makes the work explorable:
-you can watch a drive, see how far each GPS reading sits from the matched road, compare the pipeline stages and the model families, and read how the method works. The design and the code are mine; I looked at another project only to see what kind of interaction was worth having.
+The front page is a scroll story told on one real stretch of one trip; the map, the comparison, the method and the system status sit behind it. Why it is arranged this way, with the audit of the previous version, is in [UI-REDESIGN.md](UI-REDESIGN.md). The design and the code are mine.
 
 ## Pages
 
-The header has six links, a status dot for the API and the theme switch, and every page has its own hash URL.
+The header has five section links and a source link, a status dot for the API, the theme switch and the replay notice. Every page has its own hash URL.
 
 | Page | URL | What it is |
 |---|---|---|
-| Replay | `#/replay/<trip>` | The full-viewport map and the drive replay. Old `#trip=<id>` links still work and are rewritten to the new form. |
+| Story | the bare address, `#/story` | The problem and the four stages drawn on a stretch of trip 76, every trip's figures, and how to run it. |
+| Map | `#/replay/<trip>` | The full-viewport map and drive replay. Old `#trip=<id>` links still work and are rewritten. |
 | Compare | `#/compare` | Pipeline stages, the ten trips one by one, the opposite-direction share of the errors, and the five model families. |
-| How it works | `#/how` | The step-by-step explainer. It is its own module (`web/src/explainer/`) and is loaded only when this page opens. |
-| Method | `#/method` | An interactive pipeline diagram, the settings and evidence for each stage, who built what, the limits and future work. |
-| System | `#/system` | What is deployed and whether it answers right now: live API health, the endpoint table, the architecture, build facts, and an honest note on how the demo works. |
+| Method | `#/method` | An interactive pipeline diagram, settings and evidence, who built what, limits. Links to the toy explainer at `#/how`. |
+| System | `#/system` | What is deployed and whether it answers right now. |
 | Source | the repository | A link out. |
+
+### The Story page
+
+`src/lib/scene.ts` picks the 24 shown readings where the HMM recovers most of what the classifier got wrong, and converts them, their chosen roads and their saved candidates to local metres. The page says how the stretch was chosen. `src/components/story/` draws it on one 2D canvas; dots move between stages with a damped spring, and the loop stops once they settle. Scrolling is native: the drawing is sticky and an `IntersectionObserver` picks the beat. With reduced motion, data saver or 2 GB of memory or less, every beat is drawn finished.
+
+Two facts are derived at build time by `scripts/trip-facts-plugin.ts` from the replay files (the files and their format are unchanged): each trip's outline for the tiles, and wrong and wrong-direction counts per stage summed over the ten trips.
 
 ### System, and the status dot
 
@@ -29,23 +34,17 @@ The System page shows the same check in full (status, mode, trips, data version,
 It says plainly that there is no database: the data is JSON files shipped inside the function. It lists the build commit and branch only when Vercel provided them (`VERCEL_GIT_COMMIT_SHA` and `VERCEL_GIT_COMMIT_REF`, injected with Vite's `define`); a local build shows its build time and says it has no commit.
 The "How this demo works" note repeats the honesty rules in plain words: it replays saved results, it matches nothing live, and the dataset is credited (the footer line is unchanged).
 
-### Replay
+### Map
 
-The map fills the window. Three floating panels sit on it and each collapses: **Trips** (a thumbnail of every trip's true route, drawn from the trip's own geometry, with its strict accuracy), **Layers** (the legend and the toggles in one list) and **Title block** (the numbers for the open trip).
-A toolbar has the guided tour, the before and after switch, zoom, the shortcut help and the data credit. A playback bar sits at the bottom.
+The map fills the window with the pipeline stages on the left, the scoreboard on the right and the playback bar at the bottom. **Layers and legend** and **Change trip** are folded away until opened.
 
-* **Drive replay.** A vehicle arrow, pointing along the direction of travel, moves along the trip. GPS fixes appear as the vehicle passes them. The bar reads out fixes shown, distance driven, elapsed time and speed (from the `speed_mps` field).
-  Play, pause, step, four speeds (0.5x to 4x), a scrubber that is a real `<input type="range">`, and keyboard shortcuts (the `?` button lists them). The heading comes from the GPS fixes on either side of the current time.
-* **The matched route is revealed with the drive.** This needs care, because the data has no route per moment. The client maps each GPS fix to the nearest place on PathSnap's saved route, moving only forward along the route, and draws the route up to that place.
-  It is a visual reveal of a saved result. Nothing is computed live. The Layers panel has "Show the whole PathSnap route" for anyone who would rather not see it build up, and the note under it says what the reveal is.
-* **Snap lines.** A thin line joins each revealed fix to the nearest point on PathSnap's route, found with a spatial grid. The bar shows the median and the maximum of these distances so far (for the default trip, a median of about 4.5 m and a maximum of 36.8 m).
-  This measures how far the readings sit from the final route. It is not an error measure, and it does not say which readings were right.
-* **Before and after.** A divider you drag (or move with the arrow keys). The matched route is drawn only on one side.
-* **Guided tour.** Seven steps that fly the map to what each one is about and dim the rest: the noisy GPS, the matched route, the true route, the biggest run of opposite-direction arcs on this trip, the snap lines, what the numbers mean, and a link to the explainer.
-  The tour is built from the loaded trip. A trip without a prediction (the training example) gets a shorter tour, and a trip with no opposite-direction arcs gets a short step saying so instead of a fly-to.
-* **Dark theme.** "Night chart" is a second palette, not an inverted page. It follows `prefers-color-scheme` the first time, is remembered in `localStorage` (inside a try/catch, because some browsers block it), and is set before the first paint by `public/theme-init.js`,
-  which is a separate file so the Content-Security-Policy does not need an inline script.
-* **On a phone** (under 760 px wide) the map fills the screen, the playback bar sits under it, and the three panels become a bottom sheet with Trips, Layers and Numbers tabs.
+* **Drive replay.** A vehicle arrow moves along the trip and GPS readings appear as it passes them. Play, pause, step, four speeds, a scrubber that is a real `<input type="range">`, follow, and keyboard shortcuts.
+* **The matched route is revealed with the drive.** The data has no route per moment, so the client maps each reading to the nearest place on PathSnap's saved route, moving only forward, and draws up to there. It is a visual reveal of a saved result; nothing is computed live.
+* **Stages.** Tapping a stage shows its saved route and per-reading flags and keeps your place in the drive.
+* **Inspect.** Click a dot, or press `I`, for the roads it was choosing between; readings whose candidates were saved show probabilities.
+* **Before and after.** A divider you drag or move with the arrow keys.
+* **Two optional walk-throughs**, both by button: a 45-second film of the drive and an eight-step guide to the controls. Neither starts by itself. They overlap with the Story page and are candidates for removal.
+* **On a phone** (under 760 px) the scoreboard is a slim strip, the playback bar sits under the map and Stages, Trips and Layers are a bottom sheet.
 
 ### Compare
 
@@ -79,36 +78,21 @@ Limits and future work are listed with the same plainness as in `docs/06-methodo
 
 ## Design
 
-The look is still a survey plan sheet by day and becomes a night chart by night.
+The identity is the magenta line that aircraft GPS units and flight charts use for the computed route: magenta is PathSnap's answer and the only accent. There is a light theme and a night theme. Tokens are listed in [UI-REDESIGN.md](UI-REDESIGN.md).
 
-* **A neatline round the map**, with ticks at round latitudes and longitudes labelled along the edges, a north arrow and a scale bar. They are drawn on a canvas that follows the view, so the labels are the real coordinates of the edge.
-* **A title block for the numbers**: hairline rows, figures right-aligned in tabular numerals, a heavy rule between sections.
-* **A ruler for the scrubber**, with ticks every 2% and every 10%.
 * **Two carriageways.** Both routes are directed (the data holds one arc per direction), so each is drawn a few pixels to the right of its direction of travel, with chevrons on the true route and on twin arcs. The twin visibly sits on the other side of the same road, pointing the other way. The offset is a drawing choice and the page says so.
-* **Type.** Overpass for the sheet and Source Serif 4 for the explanatory sentences, both from npm packages and served from the same origin, Latin subset only.
+* **Type.** Archivo for headlines and figures and Overpass for the rest, both from npm packages and served from the same origin, Latin subset only.
 * **Colour.** Route colours are from the Okabe-Ito set, with a lighter variant of each for the dark theme, and the route classes also differ by line style (solid, edged with chevrons, dashed), so colour is never the only cue.
   The basemap is desaturated, and inverted and dimmed in the dark theme, so the overlay reads against it. No other tile provider is used.
-* **Floating panels with square corners and ruled edges**, not cards with shadows. Structure comes from rules.
-* **Motion answers an action.** Nothing animates by itself. The replay starts on its own once, when the bare address is opened (not a link to a particular trip), unless the system asks for reduced motion; after that it waits for Play.
+* **Panels over the map** are rounded, at least 92% opaque with a blur behind; the scoreboard is solid.
+* **Motion answers an action.** On the map nothing animates by itself; the replay waits for Play.
 
-Contrast, computed in `web/tests/misc.test.ts` (WCAG relative luminance). Graphics need 3:1 and text 4.5:1.
-
-| Colour | Use | Light (on `#f2efe9`) | Dark (on `#0f1a22` to `#2a343c`) |
-|---|---|---|---|
-| on-route PathSnap line | `#0b3a5e` / `#e3f2fb` | 10.3 | 11.1 to 15.4 |
-| reverse-twin line | `#d55e00` / `#ff9330` | 3.4 | 5.7 to 7.9 |
-| off-route dashes | `#9b3f7b` / `#e69cc8` | 5.4 | 6.0 to 8.4 |
-| true route (full strength) | `#0072b2` / `#56b4e9` | 4.5 | 5.5 to 7.6 |
-| vehicle in the dark theme | `#f0e442` | not applicable | 9.6 to 13.3 |
-| body text | | 15.1 | 15.3 |
-| secondary text | | 6.8 | 8.6 |
-
-The yellow GPS dots are not readable by their fill; they are readable by their dark outline. I checked ratios, not the page with a colour-blindness simulator, and I did not test with real users.
+Contrast of the map and text colours is checked by `web/tests/misc.test.ts` (WCAG relative luminance: graphics 3:1, text 4.5:1) for both themes. The yellow GPS dots are read by their dark outline, except at whole-trip zoom where they are drawn small and faint so the route shows through. I checked ratios, not the page with a colour-blindness simulator, and I did not test with real users.
 
 ## How it is built
 
 * Vite, React 19, TypeScript in strict mode. Leaflet 1.9 with OpenStreetMap raster tiles; no other runtime service, no CDN, no analytics, no third-party font host. The Content-Security-Policy in `web/vercel.json` is unchanged.
-* **Canvases over Leaflet, outside React.** `src/map/MapStage.ts` owns the map and four canvases the size of the map (network, matched route, live layer with GPS points, snap lines and vehicle, and the neatline). Leaflet moves the tiles; the canvases are redrawn on move, zoom and resize, and the live ones on every replay frame.
+* **Canvases over Leaflet, outside React.** `src/map/MapStage.ts` owns the map and canvases the size of the map (network, matched route, and a live layer with GPS points, snap lines and vehicle). Leaflet moves the tiles; the canvases are redrawn on move, zoom and resize, and the live ones on every replay frame.
   React is not involved per frame: `src/lib/engine.ts` holds the replay clock, the stage subscribes to it, and React gets a snapshot about ten times a second for the readouts.
 * **The tiles are filtered once, not every frame.** A CSS `filter` on the tile pane made the browser re-filter all tiles whenever a canvas above them changed, which halved the frame rate in a software-rendered browser (28 against 60 frames a second on the largest trip).
   `src/map/tiles.ts` draws each tile into a canvas through the same filter when it loads. If the browser's canvas has no `filter`, the CSS filter is the fallback.
@@ -136,7 +120,7 @@ In production the Python function serves the same five URLs (`/api/health`, `/ap
 
 ## Tests
 
-`npm run test` runs 230 tests (Vitest, Testing Library, jsdom, no network):
+`npm run test` runs 297 tests (Vitest, Testing Library, jsdom, no network):
 
 * decoding, the formatters, summary and model decoding, including absent fields;
 * the nearest-point grid against brute force on random data, the monotone reveal mapping, heading, the trail and the replay engine (fake timers), the tour steps including the cluster finder, and hash routing with the old links;
@@ -147,13 +131,12 @@ In production the Python function serves the same five URLs (`/api/health`, `/ap
 The Python side adds tests for `/api/models` and for the data builder's checks of the model comparison (`tests/test_web_api.py`, `tests/test_replay_data.py`).
 
 The map itself is not tested in jsdom (it needs a layout engine). `web/tests/browser_check.py` is an optional check that drives the built page in a real Chrome through Playwright
-(`python web/tests/browser_check.py http://127.0.0.1:4173 [screenshot-dir]`): it times decode of the largest trip, replays it at 4x with every layer on and measures the frame rate and the paint cost, tries Space, the arrow keys and Tab, opens the tour, switches and keeps the theme, opens every page, and checks that nothing but OpenStreetMap tile hosts is contacted.
+(`python web/tests/browser_check.py http://127.0.0.1:4173 [screenshot-dir]`): it times decode of the largest trip, replays it at 4x with every layer on and measures the frame rate and the paint cost, tries Space, the arrow keys and Tab, opens the guide, scrolls the story, switches and keeps the theme, opens every page, and checks that nothing but OpenStreetMap tile hosts is contacted.
 In my sandbox the largest trip (00000076, 220 KB) decoded in 9 to 17 ms, replayed at 60 frames a second with a mean paint of 0.4 to 0.7 ms, and a pan with redraw took about 17 ms per step. These are one sandbox's numbers with software rendering, not a benchmark, and I did not test on a real phone.
 
 ## Size
 
-Production build: the main JavaScript is 447 KB raw, **139 KB gzipped** (React, Leaflet and the app); Compare is 4.8 KB gzipped and Method 4.6 KB, loaded on demand. CSS is 44 KB, 13.6 KB gzipped. Two Latin-subset font files, 40 KB and 51 KB.
-The explainer is a separate chunk of 21 KB gzipped (and 5 KB of CSS), loaded when How it works opens. All the JavaScript together is about 173 KB gzipped, against the budget I set of about 220 KB.
+Production build: the first load is **101 KB gzipped** of JavaScript (React and the Story page) and 10 KB of CSS; the map (Leaflet and its code, 69 KB gzipped) loads when opened; Compare, Method, System and the explainer are their own chunks. Two Latin-subset fonts, 40 KB and 103 KB. Licences are in `web/public/licences/`. Lighthouse figures are in [UI-REDESIGN.md](UI-REDESIGN.md).
 
 ## Limits
 

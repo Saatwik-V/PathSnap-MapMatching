@@ -641,7 +641,7 @@ export function Differences() {
   return (
     <section className="hw-card hw-diff" aria-labelledby="hw-diff-h">
       <h3 id="hw-diff-h">Toy versus the real pipeline</h3>
-      <div className="hw-scroll">
+      <div className="hw-scroll" tabIndex={0} role="region" aria-label="Toy and real pipeline table">
         <table className="hw-tbl wide">
           <thead>
             <tr>

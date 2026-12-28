@@ -17,14 +17,13 @@ interface Props {
   trip: DecodedTrip | null;
   flags: LayerFlags;
   onToggle: (id: LayerId, on: boolean) => void;
-  hint?: boolean;
 }
 
 /** Layer switches with a swatch drawn like the map line. The long explanation is the tooltip, not text on the page. */
-export function LayerChips({ trip, flags, onToggle, hint }: Props) {
+export function LayerChips({ trip, flags, onToggle }: Props) {
   const items = layerItems(trip);
   return (
-    <section className="chips" data-guide="layers" data-hint={hint ? '' : undefined} aria-label="Layers">
+    <section className="chips" data-guide="layers" aria-label="Layers">
       <ul>
         {items.map((it) => {
           const on = flags[it.id] && !it.disabled;

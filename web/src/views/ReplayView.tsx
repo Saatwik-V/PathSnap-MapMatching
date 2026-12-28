@@ -558,10 +558,10 @@ export default function ReplayView({ api, tripId, onTrip, theme, reducedMotion }
     ? `Map of trip ${trip.id}: ${trip.gps.count.toLocaleString('en-US')} GPS points, ${trip.truth.count.toLocaleString('en-US')} reference arcs${trip.pred ? `, ${trip.pred.count.toLocaleString('en-US')} PathSnap arcs` : ', no PathSnap route'}. Arrow keys pan the map, plus and minus zoom.`
     : 'Trip map. Arrow keys pan the map, plus and minus zoom.';
 
-  const rail = trip && <StageRail rows={rows} active={effectiveStage} onPick={pickStage} hint={hintsOn && !used.has('stages')} />;
+  const rail = trip && <StageRail rows={rows} active={effectiveStage} onPick={pickStage} />;
   const chips = <LayerChips trip={trip} flags={effectiveFlags} onToggle={toggleLayer} />;
   const strip = index.data && selected && (
-    <TripStrip trips={index.data.trips} value={selected} onPick={pickTrip} getTrip={api.cachedTrip} version={thumbVersion} hint={hintsOn && !used.has('trips')} />
+    <TripStrip trips={index.data.trips} value={selected} onPick={pickTrip} getTrip={api.cachedTrip} version={thumbVersion} />
   );
   const dock = trip && (
     <PlayDock
@@ -574,7 +574,6 @@ export default function ReplayView({ api, tripId, onTrip, theme, reducedMotion }
       inspecting={momentFix !== null}
       follow={follow}
       onFollow={setFollow}
-      hints={{ split: false, map: hintsOn && !used.has('map') }}
     />
   );
 
