@@ -17,16 +17,31 @@
 /* ---------- header ---------- */
 .masthead {
   height: var(--head-h);
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: 1fr auto;
+  grid-template-areas:
+    'brand nav status theme'
+    'note note note note';
   align-items: center;
-  gap: 0.9rem;
+  column-gap: 0.9rem;
   padding: 0 0.9rem;
   background: var(--sheet);
   border-bottom: 1px solid var(--rule);
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 1200;
 }
+.replay-note {
+  grid-area: note;
+  margin: 0;
+  padding-bottom: 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--ink-2);
+}
 .brand {
+  grid-area: brand;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -34,14 +49,20 @@
   text-decoration: none;
 }
 .brand-name {
-  font-family: var(--sign-font);
-  font-weight: 700;
-  font-size: 1.45rem;
-  letter-spacing: 0.01em;
+  font-family: var(--display);
+  font-weight: 800;
+  font-stretch: 115%;
+  font-size: 1.15rem;
 }
 .nav {
-  flex: 1;
+  grid-area: nav;
   min-width: 0;
+}
+.status-dot {
+  grid-area: status;
+}
+.theme-btn {
+  grid-area: theme;
 }
 .nav ul {
   display: flex;
@@ -179,7 +200,7 @@
 
 /* The one line of text on the landing, and the way into the story. */
 .lead h1 {
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 1.85rem;
   line-height: 1;
@@ -219,15 +240,15 @@
   position: relative;
   padding: 0.7rem 0.85rem 0.8rem;
   border-radius: 9px;
-  background: var(--sign);
-  color: var(--sign-ink);
+  background: var(--board);
+  color: var(--board-ink);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
 }
 .sign::before {
   content: '';
   position: absolute;
   inset: 3px;
-  border: 1.5px solid var(--sign-edge);
+  border: 1.5px solid var(--board-edge);
   border-radius: 6px;
   pointer-events: none;
 }
@@ -250,7 +271,7 @@
   margin-top: 0.1rem;
 }
 .score-num {
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 4.2rem;
   line-height: 0.95;
@@ -271,7 +292,7 @@
   opacity: 0.85;
 }
 .score-live dd {
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 600;
   font-size: 1.3rem;
   line-height: 1.1;
@@ -287,15 +308,15 @@
   gap: 0.6rem;
   padding: 0.3rem 0.6rem;
   border-radius: 6px;
-  background: var(--roadwork);
-  color: var(--roadwork-ink);
+  background: var(--alert);
+  color: var(--alert-ink);
   transform: rotate(-0.4deg);
 }
 .warn-sign.is-idle {
   opacity: 0.55;
 }
 .warn-num {
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 2.3rem;
   line-height: 1;
@@ -369,7 +390,7 @@
   font-size: 0.875rem;
 }
 .stage-pct {
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 1.15rem;
   font-variant-numeric: tabular-nums;
@@ -536,7 +557,7 @@
 }
 .card-km {
   grid-area: km;
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 1.05rem;
   line-height: 1.1;
@@ -750,34 +771,6 @@
   color: var(--sheet);
 }
 
-/* the "try this" dots: a control the visitor has not used yet wears one */
-[data-hint] {
-  position: relative;
-}
-[data-hint]::after {
-  content: '';
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--roadwork);
-  border: 2px solid var(--sheet);
-  box-shadow: 0 0 0 0 rgba(255, 138, 31, 0.7);
-  animation: hint 1.9s ease-out infinite;
-  pointer-events: none;
-  z-index: 3;
-}
-@keyframes hint {
-  70% {
-    box-shadow: 0 0 0 9px rgba(255, 138, 31, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(255, 138, 31, 0);
-  }
-}
-
 .toasts {
   display: flex;
   flex-direction: column;
@@ -819,8 +812,8 @@
 .try-tag {
   padding: 0.05rem 0.5rem;
   border-radius: 999px;
-  background: var(--roadwork);
-  color: var(--roadwork-ink);
+  background: var(--alert);
+  color: var(--alert-ink);
   font-weight: 800;
   font-size: 0.75rem;
 }
@@ -875,7 +868,7 @@
 }
 .story-caption {
   text-wrap: balance;
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 600;
   font-size: 1.85rem;
   line-height: 1.05;
@@ -924,7 +917,7 @@
   transform-origin: left;
 }
 .story-seg[aria-current='step'] .story-fill {
-  background: var(--roadwork);
+  background: var(--alert);
 }
 .story-keys {
   display: flex;
@@ -986,7 +979,7 @@
 .sn-val {
   grid-row: 1 / 3;
   grid-column: 2;
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 2.6rem;
   line-height: 0.9;
@@ -1001,11 +994,11 @@
   background: rgba(255, 255, 255, 0.25);
 }
 .story-numbers .bar-fill {
-  background: var(--sign-ink);
+  background: var(--board-ink);
 }
 .story-numbers .bar-join .bar-fill {
-  background: repeating-linear-gradient(135deg, var(--sign-ink) 0 3px, transparent 3px 5px);
-  outline-color: var(--sign-ink);
+  background: repeating-linear-gradient(135deg, var(--board-ink) 0 3px, transparent 3px 5px);
+  outline-color: var(--board-ink);
 }
 
 /* ---------- the moment inspector ---------- */
@@ -1018,7 +1011,7 @@
   align-items: baseline;
 }
 .moment-head h2 {
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 1.55rem;
   line-height: 1.1;
@@ -1035,7 +1028,7 @@
 .moment-nav button {
   width: 1.7rem;
   height: 1.7rem;
-  border: 1px solid var(--sign-edge);
+  border: 1px solid var(--board-edge);
   border-radius: 50%;
   background: transparent;
   color: inherit;
@@ -1064,8 +1057,8 @@
   width: 1.1rem;
   height: 1.1rem;
   border-radius: 50%;
-  background: var(--sign-ink);
-  color: var(--sign);
+  background: var(--board-ink);
+  color: var(--board);
   font-size: 0.66rem;
 }
 .cands {
@@ -1095,7 +1088,7 @@
 .cand-bar span {
   display: block;
   height: 100%;
-  background: var(--sign-ink);
+  background: var(--board-ink);
 }
 .cand-tag {
   font-size: 0.66rem;
@@ -1118,7 +1111,7 @@
   text-align: right;
 }
 .tone-ok {
-  color: var(--sign-ink);
+  color: var(--board-ink);
 }
 .tone-bad {
   color: #ffd29a;
@@ -1147,7 +1140,7 @@
   position: fixed;
   border-radius: 12px;
   box-shadow: 0 0 0 100vmax var(--dim);
-  outline: 2px solid var(--sign-ink);
+  outline: 2px solid var(--board-ink);
   transition:
     left 0.3s var(--ease),
     top 0.3s var(--ease),
@@ -1168,7 +1161,7 @@
     top 0.3s var(--ease);
 }
 .guide-card h2 {
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-weight: 700;
   font-size: 1.5rem;
   line-height: 1.05;
@@ -1266,25 +1259,29 @@
 }
 @media (max-width: 759px) {
   :root {
-    --head-h: 2.9rem;
+    --head-h: 6.6rem;
   }
+  /* The sections get a row of their own so all six are on screen at 390 px. */
   .masthead {
-    gap: 0.4rem;
+    grid-template-columns: 1fr auto auto;
+    grid-template-rows: 1fr auto auto;
+    grid-template-areas:
+      'brand status theme'
+      'nav nav nav'
+      'note note note';
+    column-gap: 0.4rem;
     padding: 0 0.5rem;
   }
-  .brand-name {
-    display: none;
+  .nav ul {
+    justify-content: space-between;
+    gap: 0;
   }
   .nav a {
-    padding: 0.35rem 0.5rem;
-    font-size: 0.8rem;
+    padding: 0.55rem 0.45rem;
+    font-size: 0.8125rem;
   }
-  .status-dot span,
   .theme-btn span {
     display: none;
-  }
-  .guide-btn {
-    padding: 0.32rem 0.55rem;
   }
   .stage {
     min-height: 0;
@@ -1424,6 +1421,7 @@
   }
   .moment {
     max-height: 42vh;
+    overflow-y: auto;
   }
   .sheet-wrap {
     position: absolute;
@@ -1498,6 +1496,88 @@
   opacity: 0.9;
 }
 .score-whole strong {
-  font-family: var(--sign-font);
+  font-family: var(--display);
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- folds: trips and layers wait until asked for ---------- */
+.lead-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.lead-actions .story-start {
+  margin-top: 0;
+}
+.lead-actions .guide-btn {
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+}
+.hud .fold {
+  pointer-events: none;
+}
+.fold > summary {
+  width: max-content;
+  list-style: none;
+  cursor: pointer;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 2rem;
+  background: var(--glass);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.8125rem;
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary::after {
+  content: '+';
+  margin-left: 0.5rem;
+}
+.fold[open] > summary::after {
+  content: '\2212';
+}
+.fold[open] > summary {
+  margin-bottom: 0.5rem;
+}
+.fold-trips > summary {
+  margin-left: 0.75rem;
+}
+
+.score-live dd {
+  white-space: nowrap;
+}
+.col-right .score-live dd {
+  font-size: 1.1rem;
+}
+@media (max-width: 759px) {
+  /* The map is what a phone visitor came for: the heading is kept for screen readers and the scoreboard is one slim strip. */
+  .lead h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lead-actions {
+    margin-top: 0;
+  }
+  .col-right {
+    top: 3.2rem;
+  }
+  .stage[data-story] .col-right {
+    top: 0.5rem;
+  }
+  .col-right .score-num {
+    font-size: 1.9rem;
+  }
+  .col-right .score-live {
+    gap: 0.8rem;
+  }
+  .col-right .score-live dd {
+    font-size: 0.875rem;
+  }
 }

@@ -13,7 +13,7 @@ export function useTheme(): [Theme, () => void] {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
-    meta?.setAttribute('content', theme === 'dark' ? '#0c1822' : '#edf0ee');
+    meta?.setAttribute('content', theme === 'dark' ? '#141126' : '#f4f5f8');
   }, [theme]);
 
   useEffect(() => {

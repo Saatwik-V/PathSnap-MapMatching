@@ -12,7 +12,7 @@
 
 https://github.com/user-attachments/assets/6db8f312-d904-4937-8ba6-8fdd05771aeb
 
-<sub>About 63 seconds, no sound: the problem, the approach, how it fits together, then the live replay and results from 10 held-out trips. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
+<sub>About 63 seconds, no sound: the problem, the approach, how it fits together, then the live replay and results from 10 held-out trips. The video shows the interface as it was before the redesign. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
 
 ## What it does
 
@@ -68,14 +68,18 @@ The main remaining error is direction. The two sides of a street are almost iden
 
 **Live demo: <https://pathsnap-replay.vercel.app>** (Vercel free tier: a static page plus one small Python function).
 
+<img src="docs/assets/live-story.png" width="100%" alt="The Story page: a real stretch of trip 76, GPS readings drifting beside the road that was really driven">
+
+<sub>The front page tells the method on one real stretch of one trip, then shows every trip's figures.</sub>
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/live-replay.png" alt="The live replay: a real trip with noisy GPS points, the true route and the matched route on a map"></td>
-    <td width="50%"><img src="docs/assets/live-compare.png" alt="The compare view: the classifier alone against the classifier plus HMM"></td>
+    <td width="50%"><img src="docs/assets/live-replay.png" alt="The map page: trip 7 with its GPS readings and matched route, the four pipeline stages and a scoreboard"></td>
+    <td width="50%"><img src="docs/assets/live-compare.png" alt="The compare view: accuracy and continuity for each pipeline stage"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Replay a trip</sub></td>
-    <td align="center"><sub>Compare the two stages</sub></td>
+    <td align="center"><sub>Replay a trip on the map</sub></td>
+    <td align="center"><sub>Compare the stages</sub></td>
   </tr>
 </table>
 

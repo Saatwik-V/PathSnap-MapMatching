@@ -7,16 +7,15 @@ interface Props {
   active: StageId;
   onPick: (id: StageId) => void;
   /** the stage whose accuracy bar is lit by the story (index into rows), or null */
-  hint?: boolean;
 }
 
 /**
  * The comparison, as one-tap rows. Each row has two bars on the same 0 to 100 scale: how many points were on the right road (solid) and how
  * much of the route joins up (hatched). Tapping a row re-runs the drive for that stage.
  */
-export function StageRail({ rows, active, onPick, hint }: Props) {
+export function StageRail({ rows, active, onPick }: Props) {
   return (
-    <section className="rail" data-guide="stages" data-hint={hint ? '' : undefined} aria-label="Pipeline stages">
+    <section className="rail" data-guide="stages" aria-label="Pipeline stages">
       <h2 className="rail-title">Pipeline</h2>
       <ul className="stage-list">
         {rows.map((r, i) => {

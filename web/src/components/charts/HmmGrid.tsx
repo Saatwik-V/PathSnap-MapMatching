@@ -8,7 +8,7 @@ export function HmmGrid({ grid }: { grid: NonNullable<DecodedModels['hmm']> }) {
   const hi = Math.max(...accs);
   const cell = (s: number, b: number) => grid.cells.find((c) => c.sigma === s && c.beta === b);
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" tabIndex={0} role="region" aria-label="Sigma and beta grid">
       <table className="hmm-grid">
         <caption>Mean pointwise accuracy over the ten student-test trips, by emission sigma (rows) and transition beta (columns), in metres.</caption>
         <thead>

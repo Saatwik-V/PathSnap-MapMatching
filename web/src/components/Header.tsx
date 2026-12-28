@@ -1,5 +1,5 @@
 import { VIEW_TITLES, formatRoute, type Route, type View } from '../lib/router';
-import { REPO_URL } from '../lib/content';
+import { REPLAY_LABEL, REPO_URL } from '../lib/content';
 import type { Theme } from '../lib/theme';
 import { describeHealth, type HealthState } from '../lib/health';
 
@@ -8,10 +8,10 @@ interface Props {
   theme: Theme;
   onToggleTheme: () => void;
   health: HealthState;
-  onGuide: () => void;
 }
 
-const VIEWS: View[] = ['replay', 'compare', 'how', 'method', 'system'];
+// The toy explainer (#/how) is reached from Method: "how it works" and "method" were one idea with two links.
+const VIEWS: View[] = ['story', 'replay', 'compare', 'method', 'system'];
 
 function Mark() {
   return (
@@ -45,10 +45,12 @@ function StatusDot({ health, current }: { health: HealthState; current: boolean 
 }
 
 /** The sheet's title strip: the name, the places the site goes (Source leaves the site), the API status, and the light and night-chart switch. */
-export function Header({ route, theme, onToggleTheme, health, onGuide }: Props) {
+export function Header({ route, theme, onToggleTheme, health }: Props) {
+  const current: View = route.view === 'how' ? 'method' : route.view;
   return (
     <header className="masthead">
-      <a className="brand" href="#/replay" aria-label="PathSnap, replay">
+      <p className="replay-note">{REPLAY_LABEL}</p>
+      <a className="brand" href="#/" aria-label="PathSnap, story">
         <Mark />
         <span className="brand-name">PathSnap</span>
       </a>
@@ -56,7 +58,7 @@ export function Header({ route, theme, onToggleTheme, health, onGuide }: Props) 
         <ul>
           {VIEWS.map((v) => (
             <li key={v}>
-              <a href={v === 'replay' ? formatRoute({ view: 'replay', trip: route.view === 'replay' ? route.trip : null }) : formatRoute({ view: v })} aria-current={route.view === v ? 'page' : undefined}>
+              <a href={v === 'replay' ? formatRoute({ view: 'replay', trip: route.view === 'replay' ? route.trip : null }) : formatRoute({ view: v })} aria-current={current === v ? 'page' : undefined}>
                 {VIEW_TITLES[v]}
               </a>
             </li>
@@ -69,13 +71,6 @@ export function Header({ route, theme, onToggleTheme, health, onGuide }: Props) 
         </ul>
       </nav>
       <StatusDot health={health} current={route.view === 'system'} />
-      <button type="button" className="guide-btn" onClick={onGuide} title="A short tour of the controls (G)">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
-          <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
-          <path d="M6.2 6.2a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4M8 11.4v.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-        Guide
-      </button>
       <button type="button" className="theme-btn" onClick={onToggleTheme} aria-pressed={theme === 'dark'} aria-label="Night chart theme">
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
           {theme === 'dark' ? (

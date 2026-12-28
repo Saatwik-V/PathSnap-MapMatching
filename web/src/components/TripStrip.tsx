@@ -12,7 +12,6 @@ interface Props {
   getTrip: (id: string) => DecodedTrip | undefined;
   /** bumped when another trip finishes loading, so the cards refresh */
   version: number;
-  hint?: boolean;
 }
 
 const W = 96;
@@ -55,9 +54,9 @@ function Card({ t, active, trip, onPick }: { t: TripIndexEntry; active: boolean;
 }
 
 /** Every trip as a small card: the shape of its route, its length, its points and its accuracy. Tap one to fly there. */
-export function TripStrip({ trips, value, onPick, getTrip, version, hint }: Props) {
+export function TripStrip({ trips, value, onPick, getTrip, version }: Props) {
   return (
-    <section className="strip" data-guide="trips" data-hint={hint ? '' : undefined} aria-label="Trips" data-version={version}>
+    <section className="strip" data-guide="trips" aria-label="Trips" data-version={version}>
       <ul className="strip-list">
         {trips.map((t) => (
           <Card key={t.id} t={t} active={t.id === value} trip={getTrip(t.id)} onPick={onPick} />

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { createApi, API } from '../src/lib/api';
-import { REPLAY_LABEL, DATA_ATTRIBUTION_LINE, HEADLINE, STORY_BUTTON } from '../src/lib/content';
+import { REPLAY_LABEL, DATA_ATTRIBUTION_LINE, STORY_BUTTON } from '../src/lib/content';
 import { GUIDE_STEPS } from '../src/lib/guide';
 import { BEATS } from '../src/lib/story';
 import { readData, tinyTrip } from './helpers';
@@ -69,7 +69,7 @@ const calls = (f: unknown) => (f as ReturnType<typeof vi.fn>).mock.calls.map((c)
 const lastTrip = () => stages.trips[stages.trips.length - 1];
 
 beforeEach(() => {
-  window.location.hash = '';
+  window.location.hash = '#/replay'; // the map; the bare address is the Story page, tested in story-page.test.tsx
   stages.trips = [];
   stages.flags = [];
   stages.split = [];
@@ -91,11 +91,11 @@ const tripBtn = (id: string) => screen.findByRole('button', { name: new RegExp(`
 const mapRegion = (id: string) => screen.findByRole('region', { name: new RegExp(`^Map of trip ${id}:`) });
 
 describe('Replay view', () => {
-  it('opens on the default trip with the headline, the replay label, paused and fully revealed, and no story on its own', async () => {
+  it('opens on the default trip with its heading, the replay label, paused and fully revealed, and no story on its own', async () => {
     render(<App api={createApi(fakeFetch(defaults()))} />);
-    expect(screen.getByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
-    expect(screen.getAllByText(REPLAY_LABEL).length).toBeGreaterThan(0); // the desktop stamp and the phone line (CSS shows one)
+    expect(screen.getAllByText(REPLAY_LABEL).length).toBeGreaterThan(0); // the line under the header
     expect(await mapRegion('00000007')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Trip 7 on the map' })).toBeInTheDocument();
     await waitFor(() => expect(lastTrip()).toBe('00000007'));
     expect(await tripBtn('00000007')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByRole('button', { name: 'Replay from the start' })).toBeEnabled(); // nothing autoplays without the flag
@@ -307,7 +307,7 @@ describe('Navigation and theme', () => {
     await mapRegion('00000007');
     expect(calls(f)).not.toContain(API.models); // the model comparison loads with its section; the replay only reads the small summary for the story
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Replay' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Map' })).toHaveAttribute('aria-current', 'page');
     await user.click(within(nav).getByRole('link', { name: 'Compare' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Compare' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Five model families' })).toBeInTheDocument();
@@ -315,8 +315,9 @@ describe('Navigation and theme', () => {
     expect(document.title).toMatch(/^Compare/);
     await user.click(within(nav).getByRole('link', { name: 'Method' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Method' })).toBeInTheDocument();
-    await user.click(within(nav).getByRole('link', { name: 'How it works' }));
+    await user.click(screen.getByRole('link', { name: 'How it works' })); // now reached from the Method page
     expect(await screen.findByRole('heading', { name: /^How it works/ })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Method' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: 'Source' })).toHaveAttribute('href', expect.stringContaining('github.com/Saatwik-V/PathSnap-MapMatching'));
   });
 

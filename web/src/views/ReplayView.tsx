@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Api } from '../lib/api';
 import { analyseTrip, type TripAnalysis } from '../lib/analysis';
-import { GHOST_NOTE, HEADLINE, REPLAY_LABEL, STORY_BUTTON } from '../lib/content';
+import { GHOST_NOTE, STORY_BUTTON } from '../lib/content';
 import { GUIDE_STEPS } from '../lib/guide';
 import { inspectorIndex, momentFacts, nearbyRoads, nearestInspected, pickBusyFix, roadsFromCands, roadsFromNearby, stepInspected } from '../lib/moment';
 import { beatProgress, BEATS, isLocked, LAST_BEAT, sceneFor } from '../lib/story';
 import { resolveStage, stageRows, storyNumbers, type StageId } from '../lib/stages';
-import { isFirstVisit, readGuide, rememberVisit, writeGuide } from '../lib/storage';
+import { rememberVisit } from '../lib/storage';
 import { DEFAULT_TRIP, pickInitialTrip } from '../lib/trips';
 import type { DecodedStory, DecodedTrip } from '../lib/types';
 import type { Theme } from '../lib/theme';
@@ -37,15 +37,9 @@ interface Props {
   onTrip: (id: string) => void;
   theme: Theme;
   reducedMotion: boolean;
-  /** first visit: start the story; later visits: play the default trip once. Off in tests unless asked for. */
-  autoplay?: boolean;
-  /** the header's Guide button was pressed */
-  guideRequest?: boolean;
-  onGuideHandled?: () => void;
 }
 
 type Sheet = 'stages' | 'trips' | 'layers';
-let autoplayed = false; // once per page load, however often the view is opened
 const analysisCache = new WeakMap<object, TripAnalysis>(); // a route (or the trip itself, when it has none) to its analysis
 
 const STORY_INSETS: Insets = { top: 96, right: 300, bottom: 190, left: 40 };
@@ -53,7 +47,7 @@ const PHONE_INSETS: Insets = { top: 190, right: 12, bottom: 215, left: 12 };
 
 const OFF_ROUTE: Partial<LayerFlags> = { onRoute: false, twin: false, offRoute: false, snap: false };
 
-export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay = false, guideRequest = false, onGuideHandled }: Props) {
+export default function ReplayView({ api, tripId, onTrip, theme, reducedMotion }: Props) {
   const [retry, setRetry] = useState(0);
   const [flags, setFlags] = useState<LayerFlags>(DEFAULT_LAYERS);
   const [split, setSplit] = useState<number | null>(null);
@@ -63,9 +57,11 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
   const [map, setMap] = useState<MapStage | null>(null);
   const [tilesDown, setTilesDown] = useState(false);
   const [thumbVersion, setThumbVersion] = useState(0);
-  const [offer, setOffer] = useState(false);
   const [miss, setMiss] = useState(false);
   const [follow, setFollow] = useState(false);
+  // Trips and Layers are folded away until asked for, so the map stays the thing on screen. The guide opens both to point at them.
+  const [tripsOpen, setTripsOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
   const [storyAsk, setStoryAsk] = useState<{ id: string; story: DecodedStory | null } | null>(null);
   const stageEl = useRef<HTMLDivElement>(null);
   const phone = useMedia('(max-width: 759px)');
@@ -353,7 +349,6 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
   const startStory = useCallback(() => {
     if (!trip) return;
     setStageId('repair');
-    setOffer(false);
     rememberVisit();
     if (index.data && trip.id !== DEFAULT_TRIP && index.data.trips.some((t) => t.id === DEFAULT_TRIP)) onTrip(DEFAULT_TRIP);
     runner.dispatch({ type: 'start' });
@@ -365,7 +360,6 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
   useEffect(() => {
     endStory.current = (fromLast) => {
       rememberVisit({ storyDone: true });
-      if (!readGuide().done) setOffer(true);
       if (trip && !reducedMotion && !fromLast) {
         map?.setInsets(insets());
         map?.fit(trip.focus, true);
@@ -386,22 +380,6 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
       }),
     [runner],
   );
-
-  // First visit: the story starts by itself. Later visits: the default trip drives once. Never when a particular trip was asked for.
-  const firstVisit = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (!autoplay || autoplayed || !trip || !map || tripId !== null || !index.data) return;
-    autoplayed = true;
-    firstVisit.current = isFirstVisit();
-    if (firstVisit.current) {
-      startStory();
-      return;
-    }
-    if (reducedMotion) return;
-    engine.seek(0);
-    const id = window.setTimeout(() => engine.play(), 600);
-    return () => window.clearTimeout(id);
-  }, [autoplay, trip, map, tripId, index.data, reducedMotion, engine, startStory]);
 
   // A trip chosen from its card starts driving as soon as it has loaded.
   const playOnLoad = useRef<string | null>(null);
@@ -443,13 +421,6 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
   }, [api, tripList, trip]);
 
   // ---- guide ----------------------------------------------------------------------------------------------------------
-  useEffect(() => {
-    if (!guideRequest || !trip) return;
-    if (storyState.active) runner.dispatch({ type: 'skip' });
-    guide.open(guide.resumeAt());
-    onGuideHandled?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guideRequest, trip]);
   const onGuideStep = useCallback(
     (id: (typeof GUIDE_STEPS)[number]['id']) => {
       const s = GUIDE_STEPS.find((x) => x.id === id);
@@ -485,6 +456,7 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
   const pickTrip = useCallback(
     (id: string) => {
       markUsed('trips');
+      setTripsOpen(false);
       zoomedIn.current = false;
       setMomentFix(null);
       if (trip && id === trip.id) {
@@ -586,10 +558,10 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
     ? `Map of trip ${trip.id}: ${trip.gps.count.toLocaleString('en-US')} GPS points, ${trip.truth.count.toLocaleString('en-US')} reference arcs${trip.pred ? `, ${trip.pred.count.toLocaleString('en-US')} PathSnap arcs` : ', no PathSnap route'}. Arrow keys pan the map, plus and minus zoom.`
     : 'Trip map. Arrow keys pan the map, plus and minus zoom.';
 
-  const rail = trip && <StageRail rows={rows} active={effectiveStage} onPick={pickStage} hint={hintsOn && !used.has('stages')} />;
+  const rail = trip && <StageRail rows={rows} active={effectiveStage} onPick={pickStage} />;
   const chips = <LayerChips trip={trip} flags={effectiveFlags} onToggle={toggleLayer} />;
   const strip = index.data && selected && (
-    <TripStrip trips={index.data.trips} value={selected} onPick={pickTrip} getTrip={api.cachedTrip} version={thumbVersion} hint={hintsOn && !used.has('trips')} />
+    <TripStrip trips={index.data.trips} value={selected} onPick={pickTrip} getTrip={api.cachedTrip} version={thumbVersion} />
   );
   const dock = trip && (
     <PlayDock
@@ -602,7 +574,6 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
       inspecting={momentFix !== null}
       follow={follow}
       onFollow={setFollow}
-      hints={{ split: false, map: hintsOn && !used.has('map') }}
     />
   );
 
@@ -617,21 +588,28 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
         <div className="col col-left">
           {!storyState.active && (
             <div className="lead">
-              <h1>{HEADLINE}</h1>
-              {(
+              <h1>{trip ? `Trip ${Number(trip.id)} on the map` : 'The map'}</h1>
+              <div className="lead-actions">
                 <button type="button" className="story-start" onClick={startStory} disabled={!trip}>
-                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">
                     <path d="M4 2l10 6-10 6z" fill="currentColor" />
                   </svg>
                   {STORY_BUTTON}
                 </button>
-              )}
-              <p className="stamp-inline">{REPLAY_LABEL}</p>
+                <button type="button" className="guide-btn" onClick={() => guide.open(guide.resumeAt())} title="A short tour of the controls (G)" disabled={!trip}>
+                  Guide
+                </button>
+              </div>
             </div>
           )}
           {locked && beatId === 'numbers' && <StoryNumbers numbers={numbers} step={sceneNow.stageStep ?? 0} p={beatProgress(storyState)} reduced={reducedMotion} />}
+          {!locked && !phone && (
+            <details className="fold" open={layersOpen || guide.state.open} onToggle={(e) => setLayersOpen(e.currentTarget.open && !guide.state.open)}>
+              <summary>Layers and legend</summary>
+              {chips}
+            </details>
+          )}
           {!locked && !phone && rail}
-          {!locked && !phone && chips}
         </div>
 
         <div className="col col-right">
@@ -665,25 +643,7 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
         {!locked && (
           <div className="bottom">
             <div className="toasts">
-              {offer && !guide.state.open && (
-                <p className="toast" role="status">
-                  <span>New here? Take the {GUIDE_STEPS.length}-step tour.</span>
-                  <button type="button" onClick={() => (setOffer(false), guide.open(0))}>
-                    Show me
-                  </button>
-                  <button
-                    type="button"
-                    className="quiet"
-                    onClick={() => {
-                      setOffer(false);
-                      writeGuide({ done: true, at: 0 });
-                    }}
-                  >
-                    Not now
-                  </button>
-                </p>
-              )}
-              {!offer && hintsOn && !used.has('map') && trip && (
+              {hintsOn && !used.has('map') && trip && (
                 <p className="toast toast-try" role="status">
                   <span className="try-tag">Try this</span>
                   <span>{miss ? 'No dot there. Click closer to one.' : 'Click any dot on the map.'}</span>
@@ -700,7 +660,12 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
                 </p>
               )}
             </div>
-            {!phone && strip}
+            {!phone && strip && (
+              <details className="fold fold-trips" open={tripsOpen || guide.state.open} onToggle={(e) => setTripsOpen(e.currentTarget.open && !guide.state.open)}>
+                <summary>{entry?.truth_km !== undefined ? `Change trip (now ${entry.truth_km.toFixed(1)} km)` : 'Change trip'}</summary>
+                {strip}
+              </details>
+            )}
             {dock}
           </div>
         )}
@@ -724,9 +689,6 @@ export function ReplayView({ api, tripId, onTrip, theme, reducedMotion, autoplay
           </div>
         )}
 
-        <p className="stamp" role="note">
-          {REPLAY_LABEL}
-        </p>
         {tilesDown && (
           <p className="map-note" role="status">
             Basemap tiles could not load. The GPS points and routes are still drawn in the right place.

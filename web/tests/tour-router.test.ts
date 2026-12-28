@@ -63,8 +63,12 @@ describe('hash routing', () => {
     expect(parseHash('#trip=00000076')).toEqual({ view: 'replay', trip: '00000076' });
     expect(parseHash('#trip=')).toEqual({ view: 'replay', trip: null });
   });
-  it('falls back to the replay for anything unknown, empty or malformed', () => {
-    for (const h of ['', '#', '#/nope', '#/replay/../../x', '#/replay/%E0%A4%A', '#trip=%zz', '#/replay/' + 'a'.repeat(40)]) {
+  it('opens the story for the bare address', () => {
+    for (const h of ['', '#', '#/', '#/story']) expect(parseHash(h)).toEqual({ view: 'story' });
+    expect(parseHash(formatRoute({ view: 'story' }))).toEqual({ view: 'story' });
+  });
+  it('falls back to the replay for anything unknown or malformed', () => {
+    for (const h of ['#/nope', '#/replay/../../x', '#/replay/%E0%A4%A', '#trip=%zz', '#/replay/' + 'a'.repeat(40)]) {
       const r = parseHash(h);
       expect(r.view).toBe('replay');
       if (r.view === 'replay') expect(r.trip).toBeNull();

@@ -13,7 +13,6 @@ interface Props {
   inspecting: boolean;
   follow: boolean;
   onFollow: (on: boolean) => void;
-  hints: { split: boolean; map: boolean };
 }
 
 const Icon = ({ d }: { d: string }) => (
@@ -23,7 +22,7 @@ const Icon = ({ d }: { d: string }) => (
 );
 
 /** The drive controls: play, step, a scrubber, speed, and the Replay or Before and after switch. */
-export function PlayDock({ engine, count, canSplit, split, onSplit, onInspect, inspecting, follow, onFollow, hints }: Props) {
+export function PlayDock({ engine, count, canSplit, split, onSplit, onInspect, inspecting, follow, onFollow }: Props) {
   const s = useEngineState(engine);
   const atEnd = s.t >= engine.span;
   const empty = count === 0;
@@ -61,7 +60,7 @@ export function PlayDock({ engine, count, canSplit, split, onSplit, onInspect, i
           </label>
         ))}
       </fieldset>
-      <div className="mode" data-guide="compare-mode" role="group" aria-label="View" data-hint={hints.split && canSplit ? '' : undefined}>
+      <div className="mode" data-guide="compare-mode" role="group" aria-label="View">
         <button type="button" aria-pressed={!split} onClick={() => onSplit(false)}>
           Replay
         </button>
@@ -75,7 +74,7 @@ export function PlayDock({ engine, count, canSplit, split, onSplit, onInspect, i
         </svg>
         <span>Follow</span>
       </button>
-      <button type="button" className="inspect" aria-pressed={inspecting} data-hint={hints.map ? '' : undefined} onClick={onInspect} disabled={empty} aria-label="Inspect" title="Freeze on a fix and see the roads it chose between (I)">
+      <button type="button" className="inspect" aria-pressed={inspecting} onClick={onInspect} disabled={empty} aria-label="Inspect" title="Freeze on a fix and see the roads it chose between (I)">
         <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
           <circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
           <path d="M8 0.8v3.4M8 11.8v3.4M0.8 8h3.4M11.8 8h3.4" stroke="currentColor" strokeWidth="1.6" />

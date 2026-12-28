@@ -1,4 +1,4 @@
-/* Self-hosted variable fonts from the @fontsource-variable npm packages (SIL Open Font License), Latin subset only.
+/* Self-hosted variable fonts from the @fontsource-variable npm packages (SIL Open Font License 1.1, copies in public/licences), Latin only.
    Nothing is fetched from a third-party font host. Characters outside Latin fall back to the system stack. */
 @font-face {
   font-family: 'Overpass Variable';
@@ -8,24 +8,10 @@
   src: url('../../node_modules/@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2') format('woff2-variations');
 }
 @font-face {
-  font-family: 'Source Serif 4 Variable';
+  font-family: 'Archivo Variable';
   font-style: normal;
   font-display: swap;
-  font-weight: 200 900;
-  src: url('../../node_modules/@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2') format('woff2-variations');
-}
-/* Barlow Condensed (SIL Open Font License, @fontsource npm package): the scoreboard numbers and the story captions. Two weights, Latin only. */
-@font-face {
-  font-family: 'Barlow Condensed';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 600;
-  src: url('../../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-600-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Barlow Condensed';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 700;
-  src: url('../../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url('../../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2') format('woff2-variations');
 }

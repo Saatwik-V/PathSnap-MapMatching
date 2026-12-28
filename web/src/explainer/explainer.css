@@ -1,14 +1,14 @@
 /* PathSnap "How it works" explainer. Every colour and font is a CSS variable on .hw, so a shell can theme it.
    Light is the plan-sheet look of the replay app; data-theme="dark" is a night chart. Route colours are Okabe-Ito. */
 .hw {
-  --hw-bg: var(--paper, #f7f9f8);
-  --hw-sheet: var(--sheet, #edf0ee);
-  --hw-ink: var(--ink, #17232d);
-  --hw-ink2: var(--ink-2, #46555f);
-  --hw-rule: var(--rule, #b3bfc6);
+  --hw-bg: var(--panel, #fcfcfe);
+  --hw-sheet: var(--sheet, #f4f5f8);
+  --hw-ink: var(--ink, #1d1832);
+  --hw-ink2: var(--ink-2, #514c6b);
+  --hw-rule: var(--rule, #bdbbcd);
   --hw-rule2: var(--rule-soft, #cfd8dc);
-  --hw-focus: var(--focus, #0072b2);
-  --hw-hmm: var(--navy, #0b3a5e);
+  --hw-focus: var(--accent, #a3125f);
+  --hw-hmm: var(--c-onroute, #a3125f);
   --hw-base: var(--orange, #d55e00);
   --hw-base-text: var(--orange-text, #9c4200);
   --hw-truth: var(--blue, #0072b2);
@@ -17,9 +17,9 @@
   --hw-repair: #009e73;
   --hw-gps: #f0e442;
   --hw-road: #8f9ca4;
-  --hw-mapbg: #dde4e2;
+  --hw-mapbg: #e2e2ea;
   --hw-sans: var(--sans, 'Overpass Variable', 'Overpass', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif);
-  --hw-serif: var(--serif, 'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif);
+  --hw-serif: var(--hw-sans);
   color: var(--hw-ink);
   font-family: var(--hw-sans);
   font-size: 0.9375rem;
@@ -31,14 +31,14 @@
   color-scheme: light;
 }
 .hw[data-theme='dark'] {
-  --hw-bg: #0f1b24;
-  --hw-sheet: #0a141b;
-  --hw-ink: #e7eff4;
-  --hw-ink2: #a9b8c3;
-  --hw-rule: #3a4f5f;
-  --hw-rule2: #26384580;
-  --hw-focus: #56b4e9;
-  --hw-hmm: #9fd8ff;
+  --hw-bg: #1d1935;
+  --hw-sheet: #141126;
+  --hw-ink: #efedf8;
+  --hw-ink2: #b4afd0;
+  --hw-rule: #443d6b;
+  --hw-rule2: #2b264880;
+  --hw-focus: #ff8ac4;
+  --hw-hmm: #ffd1ea;
   --hw-base: #ff8a3d;
   --hw-base-text: #ffb27a;
   --hw-truth: #3b8fc4;
@@ -46,7 +46,7 @@
   --hw-lit: #f0b429;
   --hw-repair: #2fd0a0;
   --hw-road: #546978;
-  --hw-mapbg: #132430;
+  --hw-mapbg: #201c38;
   background: var(--hw-sheet);
   color-scheme: dark;
 }

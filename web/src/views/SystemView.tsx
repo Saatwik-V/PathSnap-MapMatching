@@ -130,7 +130,7 @@ export default function SystemView({ api, health, onRecheck, checking }: Props) 
         {health.problem && <p className="aside">{health.problem}</p>}
 
         <h3 className="sys-sub">Endpoints</h3>
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label="Endpoint checks">
           <table className="sys-table">
             <caption>One HEAD request to each public endpoint: only the status and the time are read, not the data.</caption>
             <thead>

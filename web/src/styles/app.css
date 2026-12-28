@@ -1,107 +1,106 @@
-/* PathSnap replay. The look comes from road signage: a guide-sign green panel for the scoreboard, roadwork orange for the wrong-side
-   mistakes, white lettering, and Highway-Gothic descendants for type (Barlow Condensed for the big numbers, Overpass for the rest).
-   Route colours are the Okabe-Ito colour-blind-safe set, lightened on the night chart; every route class also differs by line style. */
+/* PathSnap replay. The identity is the magenta line that aircraft GPS units and flight charts use for the computed route: magenta is
+   PathSnap's answer and the only accent. Blue is the reference route, orange the wrong-side mistakes, yellow the raw GPS readings; every
+   route class also differs by line style. Archivo (width and weight axes) for headlines and figures, Overpass for everything else. */
 
 :root,
 [data-theme='light'] {
-  --sheet: #edf0ee;
-  --panel: #f7f9f8;
-  --panel-a: rgba(247, 249, 248, 0.94);
-  --glass: rgba(247, 249, 248, 0.88);
-  --ink: #17232d;
-  --ink-2: #46555f;
-  --rule: #b3bfc6;
-  --rule-soft: #d3dbde;
-  --hover: rgba(0, 114, 178, 0.1);
-  --accent: #0072b2;
-  --link: #0b3a5e;
+  --sheet: #f4f5f8;
+  --panel: #fcfcfe;
+  --panel-a: rgba(252, 252, 254, 0.94);
+  --glass: rgba(252, 252, 254, 0.92);
+  --ink: #1d1832;
+  --ink-2: #514c6b;
+  --rule: #bdbbcd;
+  --rule-soft: #dedde8;
+  --hover: rgba(163, 18, 95, 0.09);
+  --accent: #a3125f;
+  --link: #8c0f52;
   --warn: #9c4200;
-  --scrim: rgba(237, 240, 238, 0.94);
-  --dim: rgba(8, 18, 26, 0.58);
+  --scrim: rgba(244, 245, 248, 0.94);
+  --dim: rgba(20, 16, 38, 0.58);
 
-  --sign: #0d6b4b;
-  --sign-2: #0a573d;
-  --sign-ink: #f6faf7;
-  --sign-edge: rgba(246, 250, 247, 0.85);
-  --roadwork: #ff8a1f;
-  --roadwork-ink: #1b1204;
+  --board: #241d45;
+  --board-2: #1b1537;
+  --board-ink: #f7f6fd;
+  --board-edge: rgba(247, 246, 253, 0.22);
+  --alert: #ff8a1f;
+  --alert-ink: #1b1204;
 
-  --c-network: #8f9ca4;
-  --c-gps: #f0e442;
-  --c-gps-stroke: #17232d;
-  --c-truth-band: rgba(0, 114, 178, 0.38);
+  --c-network: #9896ab;
+  --c-gps: #f2c400;
+  --c-gps-stroke: #1d1832;
+  --c-truth-band: rgba(0, 114, 178, 0.36);
   --c-truth-solid: #0072b2;
   --c-truth-chevron: #005a8c;
-  --c-onroute: #0b3a5e;
+  --c-onroute: #a3125f;
   --c-twin: #d55e00;
   --c-twin-chevron: #a84800;
-  --c-offroute: #9b3f7b;
+  --c-offroute: #4f3f9e;
   --c-halo: #ffffff;
 
   --s-clf: #d55e00;
-  --s-hmm: #0072b2;
+  --s-hmm: #a3125f;
   --s-rep: #00795a;
   --st-live: #00795a;
   --st-degraded: #a86500;
   --st-down: #c1272d;
 
   --tile-filter: grayscale(0.85) contrast(0.88) brightness(1.06);
-  --land: #dde4e2;
+  --land: #e2e2ea;
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  --sheet: #0b1620;
-  --panel: #101f2b;
-  --panel-a: rgba(12, 24, 34, 0.94);
-  --glass: rgba(11, 22, 32, 0.84);
-  --ink: #eef3f1;
-  --ink-2: #a9bcc6;
-  --rule: #2b4152;
-  --rule-soft: #1b2e3d;
-  --hover: rgba(111, 211, 255, 0.14);
-  --accent: #6fd3ff;
-  --link: #8fd0f5;
+  --sheet: #141126;
+  --panel: #1d1935;
+  --panel-a: rgba(29, 25, 53, 0.94);
+  --glass: rgba(29, 25, 53, 0.92);
+  --ink: #efedf8;
+  --ink-2: #b4afd0;
+  --rule: #443d6b;
+  --rule-soft: #2b2648;
+  --hover: rgba(255, 138, 196, 0.14);
+  --accent: #ff8ac4;
+  --link: #ffa9d4;
   --warn: #ffb870;
-  --scrim: rgba(11, 22, 32, 0.94);
-  --dim: rgba(2, 8, 14, 0.7);
+  --scrim: rgba(20, 17, 38, 0.94);
+  --dim: rgba(8, 6, 18, 0.7);
 
-  --sign: #0d6b4b;
-  --sign-2: #0a573d;
-  --sign-ink: #f6faf7;
-  --sign-edge: rgba(246, 250, 247, 0.85);
-  --roadwork: #ff8a1f;
-  --roadwork-ink: #1b1204;
+  --board: #2a2350;
+  --board-2: #221c43;
+  --board-ink: #f7f6fd;
+  --board-edge: rgba(247, 246, 253, 0.2);
+  --alert: #ff8a1f;
+  --alert-ink: #1b1204;
 
-  --c-network: #6d8696;
-  --c-gps: #f0e442;
-  --c-gps-stroke: #07111a;
+  --c-network: #7a75a0;
+  --c-gps: #f2c400;
+  --c-gps-stroke: #0d0a1c;
   --c-truth-band: rgba(86, 180, 233, 0.34);
   --c-truth-solid: #56b4e9;
   --c-truth-chevron: #9bd3f2;
-  --c-onroute: #e3f2fb;
+  --c-onroute: #ffd1ea;
   --c-twin: #ff9330;
   --c-twin-chevron: #ffb870;
-  --c-offroute: #e69cc8;
-  --c-halo: #07111a;
+  --c-offroute: #a99cf5;
+  --c-halo: #0d0a1c;
 
   --s-clf: #ff9330;
-  --s-hmm: #56b4e9;
+  --s-hmm: #ff8ac4;
   --s-rep: #4cd1a5;
   --st-live: #4cd1a5;
   --st-degraded: #f0b429;
   --st-down: #ff7b72;
 
   --tile-filter: invert(1) hue-rotate(180deg) grayscale(0.5) brightness(1.2) contrast(0.82);
-  --land: #16222c;
+  --land: #201c38;
   color-scheme: dark;
 }
 
 :root {
   --sans: 'Overpass Variable', 'Overpass', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --serif: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, 'Times New Roman', serif;
-  --sign-font: 'Barlow Condensed', 'Overpass Variable', 'Arial Narrow', system-ui, sans-serif;
-  --head-h: 3rem;
+  --display: 'Archivo Variable', 'Overpass Variable', system-ui, sans-serif;
+  --head-h: 4.5rem;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
@@ -175,6 +174,10 @@ button {
 .main {
   flex: 1;
   min-width: 0;
+}
+/* The map view arrives as its own chunk: hold its height from the first paint so the footer does not jump. */
+.app[data-view='replay'] .main {
+  min-height: calc(100svh - var(--head-h));
 }
 .main:focus {
   outline: none;
@@ -388,7 +391,7 @@ kbd {
   margin: 0.5rem 0 0.4rem;
   display: grid;
   gap: 0.5rem;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 0.93rem;
   line-height: 1.5;
 }
@@ -398,7 +401,7 @@ kbd {
 }
 .aside {
   margin-top: 0.6rem;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 0.9rem;
   line-height: 1.45;
   color: var(--ink-2);
@@ -425,7 +428,7 @@ table {
   margin-top: 1.2rem;
   padding: 0.8rem 0.9rem;
   border: 1.5px dashed var(--ink);
-  font-family: var(--serif);
+  font-family: var(--sans);
   line-height: 1.5;
   background: repeating-linear-gradient(135deg, var(--rule-soft) 0 1px, transparent 1px 6px);
 }
@@ -449,7 +452,7 @@ table {
   line-height: 1.05;
 }
 .lede {
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 1.05rem;
   line-height: 1.55;
   max-width: 44rem;
@@ -488,7 +491,7 @@ table {
   padding: 0.7rem 0.85rem;
   border: 1.5px solid var(--ink);
   border-left-width: 6px;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 0.95rem;
   line-height: 1.45;
   background: var(--panel);
@@ -620,7 +623,7 @@ table {
   caption-side: bottom;
   text-align: left;
   padding-top: 0.6rem;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 0.88rem;
   color: var(--ink-2);
 }
@@ -709,7 +712,7 @@ table {
 }
 .split-bar figcaption {
   margin-top: 0.4rem;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 0.95rem;
 }
 .share-list {
@@ -806,7 +809,7 @@ table {
   line-height: 1.25;
 }
 .does {
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 1.02rem;
   line-height: 1.55;
   max-width: 46rem;
@@ -828,7 +831,7 @@ table {
 .evidence {
   display: grid;
   gap: 0.5rem;
-  font-family: var(--serif);
+  font-family: var(--sans);
   line-height: 1.5;
   max-width: 52rem;
 }
@@ -856,7 +859,7 @@ table {
 }
 .team dd {
   margin: 0;
-  font-family: var(--serif);
+  font-family: var(--sans);
 }
 /* ---------- footer ---------- */
 .foot {
@@ -883,9 +886,6 @@ table {
 }
 /* ---------- narrower screens ---------- */
 @media (max-width: 759px) {
-  :root {
-    --head-h: 5.5rem;
-  }
   .swipe-tag {
     top: 5rem;
   }
@@ -994,7 +994,7 @@ table {
   font-size: 1.05rem;
 }
 .sys-title {
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 0.93rem;
   color: var(--ink-2);
 }
@@ -1017,7 +1017,7 @@ table {
   caption-side: bottom;
   text-align: left;
   padding-top: 0.6rem;
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 0.88rem;
   color: var(--ink-2);
 }
@@ -1043,7 +1043,7 @@ table {
   padding: 0.8rem 0.9rem 0.9rem;
   border: 1.5px solid var(--ink);
   background: var(--panel);
-  font-family: var(--serif);
+  font-family: var(--sans);
   font-size: 0.9rem;
   line-height: 1.45;
 }
