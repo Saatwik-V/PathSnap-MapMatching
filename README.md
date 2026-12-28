@@ -12,7 +12,7 @@
 
 https://github.com/user-attachments/assets/6db8f312-d904-4937-8ba6-8fdd05771aeb
 
-<sub>About 63 seconds, no sound (click the image to play): the problem, the approach, how it fits together, then the live replay and results from 10 held-out trips. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
+<sub>About 63 seconds, no sound: the problem, the approach, how it fits together, then the live replay and results from 10 held-out trips. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
 
 ## What it does
 
