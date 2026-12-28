@@ -68,7 +68,8 @@ export function ScoreBoard({ trips, summary, calm }: { trips: TripIndexEntry[]; 
               type="button"
               className="tile"
               aria-pressed={t.id === trip.id}
-              aria-label={`Show trip ${Number(t.id)}: ${t.truth_km?.toFixed(1) ?? 'unknown'} kilometres, ${fmtFraction(t.hmm_accuracy)} accuracy`}
+              // the name starts with the text on the tile, so voice control can use what it sees
+              aria-label={`${fmtFraction(t.hmm_accuracy)} ${t.truth_km?.toFixed(1) ?? 'unknown'} km, trip ${Number(t.id)}`}
               onClick={() => setPicked(t.id)}
             >
               <svg viewBox="0 0 100 64" aria-hidden="true" focusable="false">

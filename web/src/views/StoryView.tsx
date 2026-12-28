@@ -21,6 +21,7 @@ export default function StoryView({ api, theme, calm, health }: { api: Api; them
   const [beat, setBeat] = useState<SceneBeat>('gps');
   const [lensPick, setLens] = useState<number | null>(null);
   const steps = useRef<HTMLDivElement>(null);
+  const figure = useRef<HTMLDivElement>(null);
 
   const index = useAsync('index', (s) => api.getIndex(s), undefined, retry);
   const summary = useAsync('summary', (s) => api.getSummary(s), undefined, retry);
@@ -91,7 +92,7 @@ export default function StoryView({ api, theme, calm, health }: { api: Api; them
   return (
     <div className="story-page">
       <div className="scrolly">
-        <div className="scrolly-figure">
+        <div className="scrolly-figure" ref={figure}>
           <figure>
             <div className="scene-box">
               {scene ? (
@@ -131,7 +132,16 @@ export default function StoryView({ api, theme, calm, health }: { api: Api; them
           </figure>
         </div>
 
-        <div className="scrolly-steps" ref={steps}>
+        <div
+          className="scrolly-steps"
+          ref={steps}
+          onFocus={(e) => {
+            // On a phone the drawing is pinned over the top of the page: keep a focused control from sitting underneath it.
+            if (!window.matchMedia?.('(max-width: 859px)').matches) return;
+            const covered = figure.current!.getBoundingClientRect().bottom - e.target.getBoundingClientRect().top;
+            if (covered > 0) window.scrollBy(0, -covered - 16);
+          }}
+        >
           {step(
             'gps',
             <>

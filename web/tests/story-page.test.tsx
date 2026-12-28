@@ -93,7 +93,7 @@ describe('the Story page', () => {
     render(<App api={fakeApi()} />);
     const board = await screen.findByRole('group', { name: 'Trip 7' });
     for (const v of ['49.8%', '89.4%', '93.9%']) expect(within(board).getAllByText(v, { selector: '.sr-only' }).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: /^Show trip 76:/ }));
+    await user.click(screen.getByRole('button', { name: /13\.5 km, trip 76$/ }));
     expect(screen.getByRole('group', { name: 'Trip 76' })).toHaveTextContent('1,486 readings');
     expect(screen.getByRole('link', { name: 'Open this trip on the map' })).toHaveAttribute('href', '#/replay/00000076');
   });

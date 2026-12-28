@@ -175,6 +175,10 @@ button {
   flex: 1;
   min-width: 0;
 }
+/* The map view arrives as its own chunk: hold its height from the first paint so the footer does not jump. */
+.app[data-view='replay'] .main {
+  min-height: calc(100svh - var(--head-h));
+}
 .main:focus {
   outline: none;
 }
