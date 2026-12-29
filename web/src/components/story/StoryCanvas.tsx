@@ -9,6 +9,12 @@ interface Props {
   beat: SceneBeat;
   lens: number;
   onLens: (i: number) => void;
+  /** a reading stepped to on the stage beats, ringed; null for none */
+  focus?: number | null;
+  /** a wrong reading was tapped on a stage beat */
+  onFocus?: (i: number) => void;
+  /** changes each time the visitor asks to watch the readings arrive again */
+  replay?: number;
   theme: Theme;
   /** no motion: every beat is drawn finished */
   calm: boolean;
@@ -34,11 +40,12 @@ function targets(scene: Scene, view: View, beat: SceneBeat): Pt[] {
  * One canvas for the whole story. The animation loop runs only while something is moving (readings arriving, springs settling, bridges
  * drawing) and then stops, so a resting page costs nothing.
  */
-export function StoryCanvas({ scene, beat, lens, onLens, theme, calm, label }: Props) {
+export function StoryCanvas({ scene, beat, lens, onLens, focus = null, onFocus, replay = 0, theme, calm, label }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   // Dot motion lives across beats, so a spring starts from where the dot is.
   const motion = useRef<{ scene: Scene | null; w: number; h: number; dots: Pt[]; speed: Pt[]; arrivedAt: number | null }>({ scene: null, w: 0, h: 0, dots: [], speed: [], arrivedAt: null });
   const view = useRef<View | null>(null);
+  const lastReplay = useRef(replay);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -65,6 +72,10 @@ export function StoryCanvas({ scene, beat, lens, onLens, theme, calm, label }: P
         const fresh = m.scene !== scene;
         motion.current = { scene, w, h, dots: goal.map((p) => ({ ...p })), speed: goal.map(() => ({ x: 0, y: 0 })), arrivedAt: fresh ? null : m.arrivedAt };
       }
+      if (lastReplay.current !== replay) {
+        lastReplay.current = replay;
+        motion.current.arrivedAt = null;
+      }
       const s = motion.current;
       const step = (now: number) => {
         started ??= now;
@@ -85,7 +96,7 @@ export function StoryCanvas({ scene, beat, lens, onLens, theme, calm, label }: P
         });
         const bridge = calm ? 1 : Math.min(1, (now - started) / BRIDGE_MS);
         if (beat === 'repair' && bridge < 1) moving = true;
-        const state: DrawState = { beat, dots: s.dots, arrived, bridge, lens };
+        const state: DrawState = { beat, dots: s.dots, arrived, bridge, lens, focus };
         drawScene(ctx, scene, v, state, PALETTES[theme]);
         if (moving) frame = requestAnimationFrame(step);
       };
@@ -100,12 +111,30 @@ export function StoryCanvas({ scene, beat, lens, onLens, theme, calm, label }: P
       cancelAnimationFrame(frame);
       ro?.disconnect();
     };
-  }, [scene, beat, lens, theme, calm]);
+  }, [scene, beat, lens, focus, replay, theme, calm]);
 
   // The lens follows the pointer to the nearest reading whose candidates were saved.
   const point = (e: PointerEvent<HTMLCanvasElement>) => {
     const v = view.current;
-    if (beat !== 'candidates' || !v) return;
+    if (!v) return;
+    if (beat === 'classifier' || beat === 'hmm' || beat === 'repair') {
+      // A tap on a wrong reading ringed it; only a press counts, so moving the pointer across the drawing changes nothing.
+      if (e.type !== 'pointerdown' || !onFocus) return;
+      const box = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - box.left;
+      const y = e.clientY - box.top;
+      let near = -1;
+      let nearD = 28;
+      scene.stages[beat].code.forEach((code, i) => {
+        if (code === 0) return;
+        const p = motion.current.dots[i];
+        const d = p ? Math.hypot(p.x - x, p.y - y) : Infinity;
+        if (d < nearD) [near, nearD] = [i, d];
+      });
+      if (near >= 0) onFocus(near);
+      return;
+    }
+    if (beat !== 'candidates') return;
     const box = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;

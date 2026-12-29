@@ -28,7 +28,7 @@ export function PlayDock({ engine, count, canSplit, split, onSplit, onInspect, i
   const empty = count === 0;
   const pct = count > 1 ? ((s.shown - 1) / (count - 1)) * 100 : 100;
   return (
-    <section className="dock" data-guide="playback" aria-label="Replay controls">
+    <section className="dock" aria-label="Replay controls">
       <button type="button" className="play" onClick={() => engine.toggle()} disabled={empty} aria-label={s.playing ? 'Pause' : atEnd ? 'Replay from the start' : 'Play'}>
         {s.playing ? <Icon d="M3 2h4v12H3zM9 2h4v12H9z" /> : <Icon d="M4 2l10 6-10 6z" />}
       </button>
@@ -60,7 +60,7 @@ export function PlayDock({ engine, count, canSplit, split, onSplit, onInspect, i
           </label>
         ))}
       </fieldset>
-      <div className="mode" data-guide="compare-mode" role="group" aria-label="View">
+      <div className="mode" role="group" aria-label="View">
         <button type="button" aria-pressed={!split} onClick={() => onSplit(false)}>
           Replay
         </button>

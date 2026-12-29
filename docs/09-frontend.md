@@ -3,7 +3,7 @@
 This note describes the site in `web/`: what it shows, why it looks the way it does, what its data can and cannot show, how to run and test it, and where it falls short.
 The backend and deployment are in [08-live-demo-architecture.md](08-live-demo-architecture.md); the data format is in [`web/SCHEMA.md`](../web/SCHEMA.md) and [07-replay-data.md](07-replay-data.md).
 
-The front page is a scroll story told on one real stretch of one trip; the map, the comparison, the method and the system status sit behind it. Why it is arranged this way, with the audit of the previous version, is in [UI-REDESIGN.md](UI-REDESIGN.md). The design and the code are mine.
+The front page is six sections, one screen at a time (the dots, nearby roads, one dot at a time, the whole trip, joined up, the scores), told on one real stretch of one trip you can change; the map, the comparison, the method and the system status sit behind it. Why it is arranged this way, with the audit of the previous version, is in [UI-REDESIGN.md](UI-REDESIGN.md). The design and the code are mine.
 
 ## Pages
 
@@ -43,7 +43,7 @@ The map fills the window with the pipeline stages on the left, the scoreboard on
 * **Stages.** Tapping a stage shows its saved route and per-reading flags and keeps your place in the drive.
 * **Inspect.** Click a dot, or press `I`, for the roads it was choosing between; readings whose candidates were saved show probabilities.
 * **Before and after.** A divider you drag or move with the arrow keys.
-* **Two optional walk-throughs**, both by button: a 45-second film of the drive and an eight-step guide to the controls. Neither starts by itself. They overlap with the Story page and are candidates for removal.
+* **No film and no guide.** The 45-second film and the eight-step guide that used to sit on the map are removed: the front page now does that job, and the map is only the map.
 * **On a phone** (under 760 px) the scoreboard is a slim strip, the playback bar sits under the map and Stages, Trips and Layers are a bottom sheet.
 
 ### Compare
@@ -131,7 +131,7 @@ In production the Python function serves the same five URLs (`/api/health`, `/ap
 The Python side adds tests for `/api/models` and for the data builder's checks of the model comparison (`tests/test_web_api.py`, `tests/test_replay_data.py`).
 
 The map itself is not tested in jsdom (it needs a layout engine). `web/tests/browser_check.py` is an optional check that drives the built page in a real Chrome through Playwright
-(`python web/tests/browser_check.py http://127.0.0.1:4173 [screenshot-dir]`): it times decode of the largest trip, replays it at 4x with every layer on and measures the frame rate and the paint cost, tries Space, the arrow keys and Tab, opens the guide, scrolls the story, switches and keeps the theme, opens every page, and checks that nothing but OpenStreetMap tile hosts is contacted.
+(`python web/tests/browser_check.py http://127.0.0.1:4173 [screenshot-dir]`): it times decode of the largest trip, replays it at 4x with every layer on and measures the frame rate and the paint cost, tries Space, the arrow keys and Tab, goes through the six front-page sections with the buttons, the tabs, Back and a sideways scroll, switches and keeps the theme, opens every page, and checks that nothing but OpenStreetMap tile hosts is contacted.
 In my sandbox the largest trip (00000076, 220 KB) decoded in 9 to 17 ms, replayed at 60 frames a second with a mean paint of 0.4 to 0.7 ms, and a pan with redraw took about 17 ms per step. These are one sandbox's numbers with software rendering, not a benchmark, and I did not test on a real phone.
 
 ## Size

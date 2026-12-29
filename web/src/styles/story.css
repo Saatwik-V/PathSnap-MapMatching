@@ -1,11 +1,5 @@
-/* The Story page: native scrolling, a sticky drawing, and steps that pass it. Then the scoreboard and the way underneath. */
+/* The Story page: one section at a time (tabs above, a pager below), each with text and controls beside a drawing of one real stretch of one real trip. */
 
-.story-page {
-  width: 100%;
-  max-width: 80rem;
-  margin: 0 auto;
-  padding: 0 clamp(1rem, 4vw, 2.5rem);
-}
 .story-page h1,
 .story-page h2,
 .story-page h3 {
@@ -33,33 +27,76 @@
   font-size: 0.875rem;
 }
 
-.scrolly {
-  display: grid;
-  grid-template-columns: minmax(18rem, 27rem) 1fr;
-  grid-template-areas: 'steps figure';
-  gap: clamp(1.5rem, 4vw, 4rem);
-}
-.scrolly-steps {
-  grid-area: steps;
-  min-width: 0;
-}
-.scrolly-figure {
-  grid-area: figure;
-  min-width: 0;
-}
-.scrolly-figure figure {
-  position: sticky;
-  top: var(--head-h);
-  height: calc(100svh - var(--head-h));
+
+.story-page {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem 0;
+  width: 100%;
+  min-height: calc(100svh - var(--head-h));
+}
+.st-tabs {
+  position: sticky;
+  top: var(--head-h);
+  z-index: 40;
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  padding: 0.5rem clamp(1rem, 4vw, 2.5rem);
+  background: var(--sheet);
+  border-bottom: 1px solid var(--rule);
+  scrollbar-width: none;
+}
+.st-tabs::-webkit-scrollbar {
+  display: none;
+}
+.st-tab {
+  flex: none;
+  padding: 0.4rem 0.9rem;
+  border-radius: 2rem;
+  border: 1px solid transparent;
+  color: var(--ink-2);
+  font-weight: 650;
+  font-size: 0.875rem;
+  text-decoration: none;
+  min-height: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+}
+.st-tab:hover {
+  color: var(--ink);
+}
+.st-tab[aria-current='step'] {
+  background: var(--accent);
+  color: var(--sheet);
+}
+.st-body {
+  flex: 1;
+  width: 100%;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 2rem;
+}
+.st-grid {
+  display: grid;
+  grid-template-columns: minmax(18rem, 27rem) minmax(0, 1fr);
+  gap: clamp(1.5rem, 4vw, 4rem);
+  align-items: start;
+}
+.st-text {
+  display: grid;
+  gap: 1rem;
+  font-size: 1.0625rem;
+  align-content: start;
+}
+.st-fig {
+  margin: 0;
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
 }
 .scene-box {
   position: relative;
-  flex: 1;
-  min-height: 0;
+  height: clamp(16rem, calc(100svh - 25rem), 38rem);
   border: 1px solid var(--rule);
   border-radius: 1.25rem;
   background: var(--panel);
@@ -81,11 +118,73 @@
   place-content: center;
   color: var(--ink-2);
 }
+.seg {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.seg button,
+.st-btn {
+  border: 1px solid var(--rule);
+  border-radius: 2rem;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.seg button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--sheet);
+  border-color: var(--accent);
+}
+.st-btn:active,
+.seg button:active {
+  transform: scale(0.95);
+}
+.st-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.st-primary {
+  background: var(--accent);
+  color: var(--sheet);
+  border-color: var(--accent);
+}
+.st-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+  margin: 0;
+}
+.st-controls label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: var(--ink-2);
+}
+.st-controls select {
+  font: inherit;
+  font-size: 1rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  color: var(--ink);
+}
 .readout {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-height: 3.25rem;
+  margin: 0;
   color: var(--ink-2);
 }
 .readout-num {
@@ -111,8 +210,7 @@
   margin-left: 0.75rem;
   background: var(--c-truth-band);
 }
-.scrolly-figure figcaption {
-  min-height: 3.9em;
+.st-fig figcaption {
   color: var(--ink-2);
   font-size: 0.8125rem;
   line-height: 1.3;
@@ -125,24 +223,11 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-
-.step {
-  min-height: 82svh;
-  display: flex;
-  align-items: center;
-}
-.step:first-child {
-  min-height: calc(100svh - var(--head-h));
-}
-.step-in {
-  display: grid;
-  gap: 1rem;
-  font-size: 1.0625rem;
-}
 .tally {
   font-family: var(--display);
   font-weight: 700;
   font-size: 1.25rem;
+  margin: 0;
 }
 .scene-cands {
   border-collapse: collapse;
@@ -160,24 +245,50 @@
   padding: 0.25rem 1rem 0.25rem 0;
   border-bottom: 1px solid var(--rule-soft);
 }
-.step-buttons {
+.st-pager {
+  position: sticky;
+  bottom: 0;
+  z-index: 40;
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem clamp(1rem, 4vw, 2.5rem);
+  background: var(--sheet);
+  border-top: 1px solid var(--rule);
 }
-.step-buttons button {
-  border: 1px solid var(--rule);
-  border-radius: 2rem;
-  background: var(--panel);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.875rem;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  cursor: pointer;
-  transition: transform 160ms cubic-bezier(0.3, 1.8, 0.5, 1);
+.st-count {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: center;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
 }
-.step-buttons button:active {
-  transform: scale(0.94);
+.st-dots {
+  display: flex;
+  gap: 0.3rem;
+}
+.st-dots i {
+  width: 1.4rem;
+  height: 0.25rem;
+  border-radius: 0.15rem;
+  background: var(--rule);
+}
+.st-dots i.on {
+  background: var(--accent);
+}
+/* Inside a section the scores need no rule above them. */
+.st-body .proof {
+  padding-top: 0.5rem;
+  border-top: 0;
+}
+.st-body .under {
+  padding-top: 2rem;
+}
+/* Sideways swipes belong to the sections, so the page itself should not pan sideways. */
+.story-page {
+  touch-action: pan-y pinch-zoom;
 }
 
 .proof,
@@ -313,24 +424,23 @@
 }
 
 @media (max-width: 859px) {
-  .scrolly {
-    display: block;
+  .st-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
   }
-  /* The drawing holds the top of the screen; the steps pass underneath it. */
-  .scrolly-figure {
-    position: sticky;
-    top: var(--head-h);
-    z-index: 2;
-    margin: 0 calc(-1 * clamp(1rem, 4vw, 2.5rem));
-    padding: 0 clamp(1rem, 4vw, 2.5rem);
-    background: var(--sheet);
-    border-bottom: 1px solid var(--rule);
+  /* The drawing comes first on a phone, with the words under it. */
+  .st-fig {
+    order: -1;
   }
-  .scrolly-figure figure {
-    position: static;
-    height: 44svh;
-    gap: 0.35rem;
-    padding: 0.5rem 0;
+  .scene-box {
+    height: 36svh;
+    min-height: 13rem;
+  }
+  .st-full {
+    display: none;
+  }
+  .st-body {
+    padding-top: 0.75rem;
   }
   .readout {
     min-height: 2.5rem;
@@ -341,28 +451,22 @@
     font-size: 1.75rem;
     min-width: 6.25rem;
   }
-  .scrolly-figure figcaption {
-    min-height: 0;
+  .st-fig figcaption {
     font-size: 0.6875rem;
     line-height: 1.2;
   }
-  .step .scene-cands {
+  .st-text h1 {
+    font-size: 1.75rem;
+  }
+  .st-pager .st-btn {
+    padding: 0 0.7rem;
+    font-size: 0.8rem;
+  }
+  .scene-cands {
     font-size: 0.8125rem;
   }
   .tile svg {
     height: 3.5rem;
-  }
-  .step,
-  .step:first-child {
-    min-height: 48svh;
-    align-items: flex-start;
-    padding: 1.25rem 0 2rem;
-  }
-  .step:last-child {
-    min-height: 60svh;
-  }
-  .step h1 {
-    font-size: 1.75rem;
   }
   .picked-stages {
     grid-template-columns: repeat(2, 1fr);
@@ -377,7 +481,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tile,
-  .step-buttons button {
+  .st-btn,
+  .seg button {
     transition: none;
   }
 }

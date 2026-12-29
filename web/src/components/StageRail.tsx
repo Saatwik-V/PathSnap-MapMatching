@@ -15,7 +15,7 @@ interface Props {
  */
 export function StageRail({ rows, active, onPick }: Props) {
   return (
-    <section className="rail" data-guide="stages" aria-label="Pipeline stages">
+    <section className="rail" aria-label="Pipeline stages">
       <h2 className="rail-title">Pipeline</h2>
       <ul className="stage-list">
         {rows.map((r, i) => {

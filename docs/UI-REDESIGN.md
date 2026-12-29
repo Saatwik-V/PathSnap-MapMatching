@@ -97,7 +97,7 @@ Space: 4 px base (4, 8, 12, 16, 24, 40, 64, 96). Motion: 160 ms for control feed
 * **Cut: a separate hero illustration or a big percentage hero.** The hero is the first beat itself: real readings landing.
 * **Cut: width animation on every number.** Only the four stage figures roll.
 * **Cut: the tour toast** and the autoplaying film on first visit. The Story page does that job; both remain available on the map by button.
-* **Kept, with doubt: the 45-second film and 8-step tour on the map.** They now duplicate the story. They are tested features, so removing them is the owner's call, not mine.
+* **Cut later: the 45-second film and 8-step tour on the map.** They duplicated the story and were removed together with the scroll story (see the note at the end).
 * Default-looking things rejected: eyebrow labels, numbered section markers outside the real pipeline order, identical card grid for everything (the trip tiles vary in size with trip length), gradient washes.
 
 ## What the build does with the data
@@ -155,8 +155,12 @@ The first screen now shows the problem on real data, the numbers carry their lim
 * The story draws one road stretch with little around it. It reads as a diagram more than a place.
 * The stretch is picked to flatter the HMM (0 of 24 wrong afterwards). The page says how it was picked, but the picture is still the best case.
 * Candidates exist for only three readings in the stretch, so the magnifier has three stops.
-* The 45-second film and the 8-step guide on the map repeat the story. Removing them deletes tested features, so that is the owner's call.
+* Resolved afterwards: the film and the guide on the map are gone.
 * The map page is still dense, and the trip tiles are a wall of small shapes on a phone.
 * On a phone the candidate table starts partly below the fold.
 * The walkthrough video in the README still shows the old interface.
 * The display font adds 103 kB.
+
+## Later change: one section at a time
+
+The scroll story was replaced by six sections shown one screen at a time, with a tab row, Back and Next, and the same drawing of one real stretch. Reasons: a scroll story can only be watched, and the sections can be played with. What a visitor can now do: pick any of the ten held-out trips, watch the readings arrive again, point at a ringed dot for its candidate roads, step through the wrong picks of a stage, flip the drawing between the classifier, the HMM and the repair, and open any trip from the scores. Each section is a browser history entry (`#/story/<section>`), so Back, a touchpad two-finger swipe, the phone's back gesture and the arrow keys all move between them; a swipe or sideways scroll to the right goes back, to the left goes on. The film and the guide on the map were removed in the same change. Still true: the stretch is chosen to show the HMM at its best, and sideways input has been tested with synthetic events, not on a real touchpad.

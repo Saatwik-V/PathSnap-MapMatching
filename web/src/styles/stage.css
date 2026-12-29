@@ -103,26 +103,6 @@
 .status-dot:hover {
   background: var(--hover);
 }
-.guide-btn,
-.theme-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.32rem 0.7rem;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: transparent;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.guide-btn:hover,
-.theme-btn:hover {
-  background: var(--hover);
-}
-.guide-btn {
-  border-color: var(--ink-2);
-}
 
 /* ---------- the stage ---------- */
 .stage {
@@ -211,28 +191,6 @@
     0 0 6px var(--panel-a),
     0 0 14px var(--panel-a),
     0 0 2px var(--panel-a);
-}
-.story-start {
-  margin-top: 0.7rem;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.55rem 1rem 0.55rem 0.85rem;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--sheet);
-  font-weight: 700;
-  font-size: 0.9rem;
-  cursor: pointer;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
-}
-.story-start:hover:not(:disabled) {
-  background: var(--accent);
-  color: var(--sheet);
-}
-.story-start:disabled {
-  opacity: 0.5;
 }
 
 /* ---------- signs: the scoreboard, the moment inspector, the story numbers ---------- */
@@ -860,29 +818,8 @@
   top: 3.4rem;
   width: min(34rem, calc(100% - 1.5rem));
 }
-.story[data-beat='drive'] .story-caption {
-  min-height: 0;
-}
 .inspect-quiet {
   border-color: var(--rule);
-}
-.story-caption {
-  text-wrap: balance;
-  font-family: var(--display);
-  font-weight: 600;
-  font-size: 1.85rem;
-  line-height: 1.05;
-  color: var(--ink);
-  min-height: 1.1em;
-}
-.story[data-beat='twin'] .story-caption {
-  color: var(--ink);
-}
-.story-rail {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 0.3rem;
-  margin: 0.55rem 0 0.5rem;
 }
 .story-seg {
   display: block;
@@ -924,54 +861,6 @@
   align-items: center;
   gap: 0.4rem;
 }
-.story-btn {
-  min-width: 2.2rem;
-  height: 2.2rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 0.8rem;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: transparent;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.story-btn:hover {
-  background: var(--hover);
-}
-.story-next {
-  background: var(--ink);
-  color: var(--sheet);
-  border-color: var(--ink);
-}
-.story-next:hover {
-  background: var(--accent);
-}
-.story-skip {
-  margin-left: auto;
-  border-color: transparent;
-  color: var(--ink-2);
-}
-.story-numbers {
-  padding-bottom: 0.9rem;
-}
-.story-numbers ul {
-  display: grid;
-  gap: 0.6rem;
-}
-.story-numbers li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: baseline;
-  gap: 0 0.5rem;
-  opacity: 0.45;
-  transition: opacity 0.3s;
-}
-.story-numbers li.is-lit {
-  opacity: 1;
-}
 .sn-name {
   font-weight: 700;
   font-size: 0.85rem;
@@ -988,17 +877,6 @@
 .sn-unit {
   font-size: 0.72rem;
   opacity: 0.9;
-}
-.story-numbers .bar {
-  grid-column: 1;
-  background: rgba(255, 255, 255, 0.25);
-}
-.story-numbers .bar-fill {
-  background: var(--board-ink);
-}
-.story-numbers .bar-join .bar-fill {
-  background: repeating-linear-gradient(135deg, var(--board-ink) 0 3px, transparent 3px 5px);
-  outline-color: var(--board-ink);
 }
 
 /* ---------- the moment inspector ---------- */
@@ -1125,86 +1003,6 @@
   opacity: 0.85;
 }
 
-/* ---------- the guide ---------- */
-.guide {
-  position: fixed;
-  inset: 0;
-  z-index: 5000;
-}
-.guide-shade {
-  position: fixed;
-  inset: 0;
-  background: var(--dim);
-}
-.guide-hole {
-  position: fixed;
-  border-radius: 12px;
-  box-shadow: 0 0 0 100vmax var(--dim);
-  outline: 2px solid var(--board-ink);
-  transition:
-    left 0.3s var(--ease),
-    top 0.3s var(--ease),
-    width 0.3s var(--ease),
-    height 0.3s var(--ease);
-}
-.guide-card {
-  position: fixed;
-  width: min(21rem, calc(100vw - 20px));
-  padding: 0.9rem 1rem 0.8rem;
-  border-radius: 12px;
-  background: var(--sheet);
-  color: var(--ink);
-  border: 2px solid var(--ink);
-  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
-  transition:
-    left 0.3s var(--ease),
-    top 0.3s var(--ease);
-}
-.guide-card h2 {
-  font-family: var(--display);
-  font-weight: 700;
-  font-size: 1.5rem;
-  line-height: 1.05;
-}
-.guide-card p {
-  margin: 0.3rem 0 0.7rem;
-  font-size: 0.9rem;
-}
-.guide-foot {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-.guide-count {
-  margin-right: auto;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--ink-2);
-}
-.guide-foot button {
-  height: 2.1rem;
-  padding: 0 0.85rem;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: transparent;
-  font-weight: 700;
-  font-size: 0.8125rem;
-  cursor: pointer;
-}
-.guide-foot button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.guide-foot .guide-skip {
-  border-color: transparent;
-  color: var(--ink-2);
-}
-.guide-foot .guide-next {
-  background: var(--ink);
-  color: var(--sheet);
-  border-color: var(--ink);
-}
-
 .map-busy,
 .map-note {
   position: absolute;
@@ -1297,11 +1095,6 @@
     font-size: 1.35rem;
     text-wrap: wrap;
   }
-  .story-start {
-    margin-top: 0.35rem;
-    padding: 0.35rem 0.8rem 0.35rem 0.7rem;
-    font-size: 0.78rem;
-  }
   .col-right {
     top: 5.6rem;
     right: 0.5rem;
@@ -1309,9 +1102,6 @@
     width: auto;
     max-height: none;
     overflow: visible;
-  }
-  .stage[data-story] .col-right {
-    top: 0.5rem;
   }
   .sign {
     padding: 0.45rem 0.7rem 0.5rem;
@@ -1365,9 +1155,6 @@
   .stage .leaflet-bottom {
     bottom: 3rem;
   }
-  .stage[data-story] .leaflet-bottom {
-    bottom: 0;
-  }
   .dock {
     gap: 0.35rem;
     padding: 0.3rem 0.45rem;
@@ -1406,12 +1193,6 @@
     bottom: 0.5rem;
     width: min(46rem, calc(100% - 1.5rem));
     padding: 0.6rem 0.8rem 0.5rem;
-  }
-  .story-caption {
-    font-size: 1.4rem;
-  }
-  .story-btn {
-    height: 2.4rem;
   }
   .moment-phone {
     position: absolute;
@@ -1478,9 +1259,6 @@
   .sheet-in[data-tab='trips'] .strip-list {
     flex-wrap: wrap;
   }
-  .guide-card {
-    width: calc(100vw - 20px);
-  }
 }
 @media (max-height: 640px) and (min-width: 760px) {
   .lead h1 {
@@ -1501,19 +1279,6 @@
 }
 
 /* ---------- folds: trips and layers wait until asked for ---------- */
-.lead-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 0.6rem;
-}
-.lead-actions .story-start {
-  margin-top: 0;
-}
-.lead-actions .guide-btn {
-  background: var(--glass);
-  backdrop-filter: blur(10px);
-}
 .hud .fold {
   pointer-events: none;
 }
@@ -1562,14 +1327,8 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .lead-actions {
-    margin-top: 0;
-  }
   .col-right {
     top: 3.2rem;
-  }
-  .stage[data-story] .col-right {
-    top: 0.5rem;
   }
   .col-right .score-num {
     font-size: 1.9rem;

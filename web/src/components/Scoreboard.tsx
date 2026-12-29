@@ -19,11 +19,6 @@ interface Props {
   /** correct observations so far per fix, over all observations, or null */
   running: Int32Array | null;
   reducedMotion: boolean;
-  /** the story's first beats: only the raw readings, no verdict yet */
-  quiet?: boolean;
-  /** fixes before this index are not on screen (the story shows a stretch), so the quiet count starts from it */
-  baseFix?: number;
-  baseMetres?: number;
 }
 
 const MIN_FIXES_FOR_SHARE = 10;
@@ -61,7 +56,7 @@ function useTween(target: number | null, reduced: boolean, ms = 700): number | n
  * figure that counts up when you change stage or trip). The orange number is live: reverse-direction roads the drive has passed so far, taken
  * from the saved arc classes. When the data carries per-point flags for PathSnap's output, the green number becomes "right so far" and ticks too.
  */
-export function Scoreboard({ trip, analysis, engine, stage, stageHasRoute, code, running, reducedMotion, quiet = false, baseFix = 0, baseMetres = 0 }: Props) {
+export function Scoreboard({ trip, analysis, engine, stage, stageHasRoute, code, running, reducedMotion }: Props) {
   const s = useEngineState(engine);
   const live = liveNumbers(trip, analysis, s, false, code, running);
   const perPoint = code !== null;
@@ -80,26 +75,8 @@ export function Scoreboard({ trip, analysis, engine, stage, stageHasRoute, code,
   const orangeLabel = perPoint ? 'mistakes passed' : 'wrong-side roads passed';
   const km = fmtDistance(live.distance);
 
-  if (quiet) {
-    return (
-      <section className="sign score" data-guide="score" aria-label="Scoreboard">
-        <p className="sign-title">GPS only</p>
-        <p className="score-big">
-          <span className="score-num">{fmtCount(Math.max(0, live.fixes - baseFix))}</span>
-          <span className="score-label">readings so far</span>
-        </p>
-        <dl className="score-live">
-          <div>
-            <dt>Driven</dt>
-            <dd>{fmtDistance(Math.max(0, live.distance - baseMetres))}</dd>
-          </div>
-        </dl>
-      </section>
-    );
-  }
-
   return (
-    <section className="sign score" data-guide="score" aria-label="Scoreboard">
+    <section className="sign score" aria-label="Scoreboard">
       <p className="sign-title">
         {stage ? stage.name : 'Trip'} <span className="sign-sub">trip {trip.id.replace(/^0+/, '') || '0'}</span>
       </p>

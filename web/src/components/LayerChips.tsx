@@ -23,7 +23,7 @@ interface Props {
 export function LayerChips({ trip, flags, onToggle }: Props) {
   const items = layerItems(trip);
   return (
-    <section className="chips" data-guide="layers" aria-label="Layers">
+    <section className="chips" aria-label="Layers">
       <ul>
         {items.map((it) => {
           const on = flags[it.id] && !it.disabled;

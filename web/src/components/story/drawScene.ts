@@ -59,6 +59,8 @@ export interface DrawState {
   bridge: number;
   /** which inspected reading the lens is on */
   lens: number;
+  /** a reading the visitor stepped to on a stage, ringed so it can be found */
+  focus: number | null;
 }
 
 /** The grey roads, and over them the road really driven as one path so its translucent joints do not darken. */
@@ -224,6 +226,17 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, view: Vie
     ctx.font = '700 15px "Overpass Variable", system-ui, sans-serif';
     const wide = ctx.measureText(text).width;
     label(ctx, c, text, Math.max(8, Math.min(view.w - wide - 8, p.x + 12)), Math.max(20, Math.min(view.h - 8, p.y - 10)));
+  }
+  if (stage && st.focus !== null) {
+    const p = st.dots[st.focus];
+    if (p) {
+      ctx.strokeStyle = c.ink;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 15, 0, Math.PI * 2);
+      ctx.stroke();
+      label(ctx, c, String(st.focus + 1), Math.max(6, Math.min(view.w - 24, p.x + 18)), Math.max(18, p.y - 14));
+    }
   }
   const fix = st.beat === 'candidates' ? scene.fixes[st.lens] : undefined;
   if (fix) drawLens(ctx, scene, view, fix, c);
