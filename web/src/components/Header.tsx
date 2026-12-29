@@ -54,7 +54,7 @@ export function Header({ route, theme, onToggleTheme, health }: Props) {
         <Mark />
         <span className="brand-name">PathSnap</span>
       </a>
-      <nav className="nav" aria-label="Sections" data-guide="nav">
+      <nav className="nav" aria-label="Sections">
         <ul>
           {VIEWS.map((v) => (
             <li key={v}>

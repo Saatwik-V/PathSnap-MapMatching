@@ -20,7 +20,7 @@ function stagesOf(t: TripIndexEntry) {
 }
 
 /** One trip's figures, and every trip as a tile with its real shape. */
-export function ScoreBoard({ trips, summary, calm }: { trips: TripIndexEntry[]; summary: DecodedSummary | null; calm: boolean }) {
+export function ScoreBoard({ trips, summary, calm, onWalk }: { trips: TripIndexEntry[]; summary: DecodedSummary | null; calm: boolean; onWalk?: (id: string) => void }) {
   const counted = trips.filter((t) => t.counts_towards_accuracy_claims && t.hmm_accuracy !== undefined);
   const [picked, setPicked] = useState(DEFAULT_TRIP);
   const trip = counted.find((t) => t.id === picked) ?? counted[0];
@@ -32,7 +32,7 @@ export function ScoreBoard({ trips, summary, calm }: { trips: TripIndexEntry[]; 
   const km = trip.truth_km === undefined ? '' : `${trip.truth_km.toFixed(1)} km, `;
 
   return (
-    <section className="proof" id="proof" aria-labelledby="proof-h">
+    <section className="proof" aria-labelledby="proof-h">
       <h2 id="proof-h">Every trip, every stage</h2>
       <ul className="caveats">
         <li>{CAVEAT_LENIENT}</li>
@@ -59,6 +59,13 @@ export function ScoreBoard({ trips, summary, calm }: { trips: TripIndexEntry[]; 
           Route continuity after repair: {fmtPercentValue(trip.hmm_continuity_pct_after_repair)}.{' '}
           <a href={formatRoute({ view: 'replay', trip: trip.id })}>Open this trip on the map</a>
         </p>
+        {onWalk && trip.story?.level === 'full' && (
+          <p>
+            <button type="button" className="st-btn" onClick={() => onWalk(trip.id)}>
+              Walk trip {Number(trip.id)} through the stages
+            </button>
+          </p>
+        )}
       </div>
 
       <ul className="tiles" aria-label="The ten test trips">

@@ -9,6 +9,8 @@ import { decodeTrip } from '../src/lib/decode';
 import { buildScene, pickStretch, project, springStep, STRETCH_LENGTH } from '../src/lib/scene';
 import { decodeStory } from '../src/lib/storyData';
 import { rightOf } from '../src/components/story/drawScene';
+import { stageOfHash } from '../src/hooks/useStages';
+import { STAGES } from '../src/lib/storySections';
 import { readData } from './helpers';
 
 const trip = decodeTrip(readData('trips/00000076.json'));
@@ -80,26 +82,73 @@ beforeEach(() => {
 });
 
 describe('the Story page', () => {
-  it('opens on the headline with the replay label and every caveat', async () => {
+  it('opens on the first section with the headline, the replay label and a drawing of a real stretch', async () => {
     render(<App api={fakeApi()} />);
     expect(screen.getByRole('heading', { level: 1, name: HEADLINE })).toBeInTheDocument();
     expect(screen.getByText(REPLAY_LABEL)).toBeInTheDocument();
     expect(await screen.findByRole('img', { name: /A stretch of trip 76/ })).toBeInTheDocument();
-    for (const c of [CAVEAT_LENIENT, CAVEAT_DEV, CAVEAT_CONNECTED]) expect(screen.getByText(c)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'map' })).toHaveAttribute('href', '#/replay');
+    expect(screen.getByRole('link', { name: 'The dots' })).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByText('1 of 6')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/story/dots');
+    expect(screen.getByRole('link', { name: 'Open this trip on the map' })).toHaveAttribute('href', '#/replay/00000076');
   });
-  it('shows the saved figures of the picked trip and changes with the tile', async () => {
+  it('walks the sections with Next, Back, the tabs and the arrow keys, one browser history entry each', async () => {
     const user = userEvent.setup();
     render(<App api={fakeApi()} />);
+    await screen.findByRole('img', { name: /A stretch of trip 76/ });
+    await user.click(screen.getByRole('button', { name: 'Next: Nearby roads' }));
+    expect(window.location.hash).toBe('#/story/roads');
+    expect(screen.getByRole('heading', { name: 'Several roads fit each dot' })).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}');
+    expect(window.location.hash).toBe('#/story/classifier');
+    expect(screen.getByRole('heading', { name: /A classifier picks/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Joined up' }));
+    expect(window.location.hash).toBe('#/story/repair');
+    expect(screen.getByText(/bridging road pieces in this stretch/)).toBeInTheDocument();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('link', { name: 'The whole trip' })).toHaveAttribute('aria-current', 'step');
+    await user.click(screen.getByRole('button', { name: 'Back: One dot at a time' }));
+    expect(screen.getByRole('link', { name: 'One dot at a time' })).toHaveAttribute('aria-current', 'step');
+  });
+  it('steps through the wrong picks of a stage and says what each one is', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/story/classifier';
+    render(<App api={fakeApi()} />);
+    await screen.findByRole('img', { name: /A stretch of trip 76/ });
+    await user.click(screen.getByRole('button', { name: 'Find a wrong pick' }));
+    expect(screen.getByText(/^Reading \d+ of 24: the classifier chose/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '+ HMM' }));
+    expect(screen.getByRole('button', { name: '+ HMM' })).toHaveAttribute('aria-pressed', 'true');
+  });
+  it('shows the saved figures of the picked trip on the scores section and changes with the tile', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#/story/scores';
+    render(<App api={fakeApi()} />);
     const board = await screen.findByRole('group', { name: 'Trip 7' });
+    for (const c of [CAVEAT_LENIENT, CAVEAT_DEV, CAVEAT_CONNECTED]) expect(screen.getByText(c)).toBeInTheDocument();
     for (const v of ['49.8%', '89.4%', '93.9%']) expect(within(board).getAllByText(v, { selector: '.sr-only' }).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: /13\.5 km, trip 76$/ }));
     expect(screen.getByRole('group', { name: 'Trip 76' })).toHaveTextContent('1,486 readings');
     expect(screen.getByRole('link', { name: 'Open this trip on the map' })).toHaveAttribute('href', '#/replay/00000076');
+    await user.click(screen.getByRole('button', { name: 'Walk trip 76 through the stages' }));
+    expect(window.location.hash).toBe('#/story/dots');
+    expect(await screen.findByRole('img', { name: /A stretch of trip 76/ })).toBeInTheDocument();
   });
   it('says so, with a way to retry, when the API is down', async () => {
     render(<App api={createApi(vi.fn(async () => Promise.reject(new TypeError('down'))) as unknown as typeof fetch)} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('The trip list could not be loaded');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+});
+
+describe('where a section lives in the address', () => {
+  const stages = STAGES;
+  it('names the first section for the bare address and #/story, the section for #/story/<id>, and none for another page', () => {
+    expect(stageOfHash('', stages)).toBe('dots');
+    expect(stageOfHash('#/', stages)).toBe('dots');
+    expect(stageOfHash('#/story', stages)).toBe('dots');
+    expect(stageOfHash('#/story/hmm', stages)).toBe('hmm');
+    expect(stageOfHash('#/story/nonsense', stages)).toBeNull();
+    expect(stageOfHash('#/replay/00000007', stages)).toBeNull();
   });
 });

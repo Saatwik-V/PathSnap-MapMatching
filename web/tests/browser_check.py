@@ -8,7 +8,7 @@ Needs python `playwright` and a system Chrome (it does not download a browser; s
   * the largest trip (00000076, about 220 KB) decodes quickly and replays smoothly (paint cost per frame
     and animation frame rate while the drive replay runs at 4x with the snap lines on),
   * the replay readouts move, the keyboard shortcuts work and Tab reaches the controls,
-  * the guide opens and moves on,
+  * the front page moves through its six sections (buttons, tabs, browser Back, sideways scroll, swipe),
   * the dark theme can be switched on and is remembered,
   * no request goes anywhere but this origin and the OpenStreetMap tile hosts, and nothing throws.
 Basemap tiles are answered locally, so it also runs without internet access.
@@ -118,17 +118,7 @@ with sync_playwright() as p:
         page.keyboard.press("Tab")
         reached.add(page.evaluate("document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || document.activeElement.tagName).trim().slice(0, 40)"))
     check(any("Replay position" in (x or "") for x in reached), "Tab reaches the replay scrubber")
-    check(any((x or "") == "Guide" for x in reached), "Tab reaches the Guide button")
-
-    # Tour.
-    page.click(".guide-btn")
-    page.wait_for_selector(".guide-card", timeout=5000)
-    first = page.inner_text(".guide-card")
-    page.click(".guide-next")
-    check(page.inner_text(".guide-card") != first, "the guide moves to the next step")
-    if shots:
-        page.screenshot(path=str(shots / "tour-largest-trip.png"))
-    page.click(".guide-skip")
+    check(page.locator("button.story-start, button.guide-btn").count() == 0, "the map has no film or guide button")
 
     # Theme.
     page.click(".theme-btn")
@@ -138,12 +128,26 @@ with sync_playwright() as p:
     page.wait_for_selector("text=Trip 76 on the map", timeout=15000)
     check(page.evaluate("document.documentElement.dataset.theme") == "dark", "the choice is remembered after a reload")
 
-    # The front page draws the story and moves to the next stage when scrolled.
+    # The front page shows one section at a time and moves with the buttons, the tabs, Back and sideways input.
     page.goto(base + "/#/", wait_until="load")
     page.wait_for_selector(".scene-canvas[data-beat=gps]", timeout=15000)
-    page.evaluate("() => { const e = document.querySelector('.step[data-beat=hmm]'); window.scrollTo(0, e.getBoundingClientRect().top + scrollY - innerHeight * 0.2); }")
+    check(page.evaluate("location.hash") == "#/story/dots", "the bare address opens the first section")
+    page.click("text=Next: Nearby roads")
+    page.wait_for_selector(".scene-canvas[data-beat=candidates]", timeout=5000)
+    page.click("a.st-tab:has-text('The whole trip')")
     page.wait_for_selector(".scene-canvas[data-beat=hmm]", timeout=5000)
-    check(True, "scrolling moves the story to the HMM stage")
+    page.go_back()
+    page.wait_for_selector(".scene-canvas[data-beat=candidates]", timeout=5000)
+    check(True, "buttons, tabs and the browser's Back move between sections")
+    page.mouse.move(300, 400)
+    page.mouse.wheel(120, 0)
+    page.wait_for_selector(".scene-canvas[data-beat=classifier]", timeout=5000)
+    page.wait_for_timeout(900)
+    page.mouse.wheel(-120, 0)
+    page.wait_for_selector(".scene-canvas[data-beat=candidates]", timeout=5000)
+    check(True, "a sideways touchpad scroll goes on and back")
+    if shots:
+        page.screenshot(path=str(shots / "story-section.png"))
 
     # Pages.
     for name, text in (("compare", "Pipeline stages"), ("method", "The pipeline"), ("how", "How PathSnap works"), ("system", "Is it running?")):

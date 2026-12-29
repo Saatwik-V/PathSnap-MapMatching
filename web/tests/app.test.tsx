@@ -3,9 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { createApi, API } from '../src/lib/api';
-import { REPLAY_LABEL, DATA_ATTRIBUTION_LINE, STORY_BUTTON } from '../src/lib/content';
-import { GUIDE_STEPS } from '../src/lib/guide';
-import { BEATS } from '../src/lib/story';
+import { REPLAY_LABEL, DATA_ATTRIBUTION_LINE } from '../src/lib/content';
 import { readData, tinyTrip } from './helpers';
 
 // Leaflet needs a real layout engine; the map is covered by the browser check, not by jsdom. The stage is replaced by a recorder.
@@ -100,8 +98,7 @@ describe('Replay view', () => {
     expect(await tripBtn('00000007')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByRole('button', { name: 'Replay from the start' })).toBeEnabled(); // nothing autoplays without the flag
     expect(screen.getByRole('slider', { name: /Replay position/ })).toHaveValue('677');
-    expect(screen.getByRole('button', { name: STORY_BUTTON })).toBeEnabled();
-    expect(screen.queryByRole('region', { name: 'The story' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Guide/ })).toBeNull(); // the film and the guide are gone: the map is only the map
   });
 
   it('shows a clear error and retries when the API is unreachable', async () => {
@@ -190,62 +187,6 @@ describe('Replay view', () => {
     const strip = screen.getByRole('region', { name: 'Trips' });
     expect(within(strip).getAllByRole('button')).toHaveLength((index.trips as unknown[]).length);
     expect(within(strip).getByRole('button', { name: /^Trip 00000052: .* points, .* accuracy$/ })).toBeInTheDocument();
-  });
-
-  it('opens and walks the guide, resumes where it was left, and does not offer it again once skipped', async () => {
-    const user = userEvent.setup();
-    render(<App api={createApi(fakeFetch(defaults()))} />);
-    await mapRegion('00000007');
-    await user.click(screen.getByRole('button', { name: /^Guide/ }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(`1 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
-    expect(within(dialog).getByRole('heading', { name: GUIDE_STEPS[0]!.title })).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Next' }));
-    expect(within(dialog).getByText(`2 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
-    await user.keyboard('{ArrowRight}{ArrowRight}');
-    expect(within(dialog).getByText(`4 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
-    await user.keyboard('{ArrowLeft}');
-    expect(within(dialog).getByText(`3 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await user.click(screen.getByRole('button', { name: /^Guide/ })); // Escape remembered the step
-    expect(within(await screen.findByRole('dialog')).getByText(`3 of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Skip' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(JSON.parse(window.localStorage.getItem('pathsnap.guide.v1') ?? '{}')).toMatchObject({ done: true });
-  });
-
-  it('ends the guide on its last step with a Done button', async () => {
-    const user = userEvent.setup();
-    render(<App api={createApi(fakeFetch(defaults()))} />);
-    await mapRegion('00000007');
-    await user.click(screen.getByRole('button', { name: /^Guide/ }));
-    for (let i = 0; i < GUIDE_STEPS.length - 1; i++) await user.keyboard('{ArrowRight}');
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(`${GUIDE_STEPS.length} of ${GUIDE_STEPS.length}`)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('runs the story from the button, steps it with Next, and leaves it with Escape', async () => {
-    const user = userEvent.setup();
-    const mm = (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false }) as unknown as MediaQueryList;
-    vi.stubGlobal('matchMedia', mm); // reduced motion: the story waits for Next instead of running on the clock
-    window.matchMedia = mm;
-    render(<App api={createApi(fakeFetch(defaults()))} />);
-    await mapRegion('00000007');
-    await user.click(screen.getByRole('button', { name: STORY_BUTTON }));
-    const story = await screen.findByRole('region', { name: 'The story' });
-    expect(within(story).getByText(BEATS[0]!.caption)).toBeInTheDocument();
-    await user.click(within(story).getByRole('button', { name: 'Next' }));
-    expect(within(story).getByText(BEATS[1]!.caption)).toBeInTheDocument();
-    await user.keyboard('{ArrowRight}');
-    expect(within(story).getByText(BEATS[2]!.caption)).toBeInTheDocument();
-    await user.keyboard('{ArrowLeft}');
-    expect(within(story).getByText(BEATS[1]!.caption)).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('region', { name: 'The story' })).toBeNull();
-    expect(JSON.parse(window.localStorage.getItem('pathsnap.visit.v1') ?? 'null')).not.toBeNull();
   });
 
   it('turns snap lines off from the keyboard', async () => {
