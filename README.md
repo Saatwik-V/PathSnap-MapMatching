@@ -14,11 +14,11 @@ https://github.com/user-attachments/assets/6db8f312-d904-4937-8ba6-8fdd05771aeb
 
 <sub>About 63 seconds, no sound: the problem, the approach, how it fits together, then the live replay and results from 10 held-out trips. The replay screens in this video are from before the redesign; the recording below shows the current page. Point accuracy is lenient (the road only has to be somewhere on the true route), the 99.0% route continuity only shows the route is connected, and about 40% of the wrong points are the opposite-direction twin of the right road.</sub>
 
-### The redesigned replay
+### The front page, section by section
 
-https://github.com/user-attachments/assets/41e178fe-bde1-4cfd-aabd-51d3e960c498
+https://github.com/user-attachments/assets/3bed2712-80b7-4f62-b5cf-3ee42195f341
 
-<sub>About 76 seconds, no sound, a screen recording of the live page: the Story of one real trip, the Compare page and the Method page. The Map view is not in this recording; it needs map tiles from the internet.</sub>
+<sub>About 41 seconds, no sound, a screen recording of the page running locally on the saved results: the readings of one real stretch arriving, the roads close to a dot, the classifier's wrong picks one by one, the HMM, the repair, then the scores of all ten trips and a jump into another trip. The Map view is not in this recording; it needs map tiles from the internet.</sub>
 
 ## What it does
 
@@ -74,9 +74,9 @@ Direction is a large share of the remaining error. The two sides of a street are
 
 **Live demo: <https://pathsnap-replay.vercel.app>** (Vercel free tier: a static page plus one small Python function).
 
-<img src="docs/assets/live-story.png" width="100%" alt="The Story page: a real stretch of trip 76, GPS readings drifting beside the road that was really driven">
+<img src="docs/assets/live-story.png" width="100%" alt="The front page, section three: the classifier's wrong picks on a real stretch of trip 76, with a ringed wrong pick, buttons to step through them and a switch between classifier, HMM and repair">
 
-<sub>The front page tells the method on one real stretch of one trip, then shows every trip's figures.</sub>
+<sub>The front page is six screens, one at a time, with a tab row and Back and Next. It tells the method on one real stretch of one trip (any of the ten can be picked), then shows every trip's figures. Swipe, sideways touchpad scroll, the arrow keys and the browser's Back move between screens; sideways input was tested with synthetic events, not on a real touchpad.</sub>
 
 <table>
   <tr>
